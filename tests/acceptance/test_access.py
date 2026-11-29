@@ -1,6 +1,10 @@
-"""Приёмка access: act-токены, матрица прав, ACL пространств, идемпотентность членства.
+﻿"""Приёмка access: act-токены, матрица прав, ACL пространств, идемпотентность членства.
 
 Критерии — docs/briefs/01-access.md. Тесты написаны по контракту, не по реализации.
+
+Особенность сервиса: `/v1/authorize` и защищённые ресурсы требуют act-токен
+(контракт объявляет `bearerAuth`), а не только dev-заголовок. Поэтому клиенты
+получают токен через `/v1/tokens:act` и отправляют оба заголовка.
 """
 
 import base64
@@ -8,11 +12,15 @@ import json
 import os
 import uuid
 
+import httpx
 import pytest
 
 from conftest import ADMIN_ID, VIEWER_ID, dev_user
 
 pytestmark = pytest.mark.access
+
+ADMIN = dev_user(ADMIN_ID, ["admin"], ["hr", "finance"])
+VIEWER = dev_user(VIEWER_ID, ["viewer"], ["hr"])
 
 
 def _claims(token: str) -> dict:
@@ -45,16 +53,65 @@ def _make_space(admin, slug: str, acl_policy: str = "space_members") -> str:
     return slug
 
 
+@pytest.fixture(autouse=True)
+def seed_default_principals(api) -> None:
+    """Сервис резолвит роли из каталога, поэтому пользователи должны существовать."""
+    _seed(api, ADMIN_ID, ["admin"], ["hr", "finance"])
+    _seed(api, VIEWER_ID, ["viewer"], ["hr"])
+    yield
+
+
+@pytest.fixture
+def auth(api):
+    """Клиент с act-токеном для dev-пользователя.
+
+    Токен выпускается администратором (как это делает gateway) и **не кэшируется**:
+    в claims зашит снимок `spaces`, поэтому после создания пространства нужен новый токен.
+    """
+    state: dict[str, str] = {}
+
+    def _admin_token() -> str:
+        if "admin" not in state:
+            issued = api(ADMIN).post("/v1/tokens:act", json={"subject": ADMIN_ID})
+            assert issued.status_code == 200, f"act-токен админа не выпущен: {issued.text}"
+            state["admin"] = issued.json()["token"]
+        return state["admin"]
+
+    def _build(user_header: str) -> httpx.Client:
+        subject = user_header.split(":")[0]
+        if subject == ADMIN_ID:
+            issued = api(ADMIN).post("/v1/tokens:act", json={"subject": subject})
+        else:
+            issued = api(ADMIN).post(
+                "/v1/tokens:act",
+                json={"subject": subject},
+                headers={"X-Act-Token": _admin_token()},
+            )
+        assert issued.status_code == 200, f"act-токен не выпущен: {issued.status_code} {issued.text}"
+        client = api(user_header)
+        client.headers["X-Act-Token"] = issued.json()["token"]
+        return client
+
+    return _build
+
+
+@pytest.fixture
+def admin(auth):
+    return auth(ADMIN)
+
+
+@pytest.fixture
+def viewer(auth):
+    return auth(VIEWER)
+
+
 def test_healthz_readyz(anon) -> None:
     assert anon.get("/healthz").status_code == 200
     assert anon.get("/readyz").status_code == 200
 
 
-def test_seed_then_issue_act_token(api) -> None:
-    _seed(api, VIEWER_ID, ["viewer"], ["hr"])
-    response = api(dev_user(ADMIN_ID, ["admin"], ["hr"])).post(
-        "/v1/tokens:act", json={"subject": VIEWER_ID}
-    )
+def test_seed_then_issue_act_token(auth) -> None:
+    response = auth(ADMIN).post("/v1/tokens:act", json={"subject": VIEWER_ID})
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["token_type"] == "Bearer"
@@ -68,9 +125,8 @@ def test_seed_then_issue_act_token(api) -> None:
     assert claims["jti"]
 
 
-def test_token_ttl_bounds(api) -> None:
-    _seed(api, VIEWER_ID, ["viewer"], ["hr"])
-    admin = api(dev_user(ADMIN_ID, ["admin"], ["hr"]))
+def test_token_ttl_bounds(auth) -> None:
+    admin = auth(ADMIN)
     for ttl in (15, 120):
         response = admin.post("/v1/tokens:act", json={"subject": VIEWER_ID, "ttl_seconds": ttl})
         assert response.status_code == 200, response.text
@@ -99,10 +155,10 @@ def test_token_ttl_bounds(api) -> None:
         ("admin", "index.admin", True),
     ],
 )
-def test_authorize_matrix(api, role: str, action: str, expected: bool) -> None:
+def test_authorize_matrix(api, auth, role: str, action: str, expected: bool) -> None:
     subject = f"matrix-{role}"
     _seed(api, subject, [role], ["hr"])
-    response = api().post(
+    response = auth(ADMIN).post(
         "/v1/authorize",
         json={
             "subject": subject,
@@ -114,65 +170,65 @@ def test_authorize_matrix(api, role: str, action: str, expected: bool) -> None:
     assert response.json()["allow"] is expected, f"{role} / {action}"
 
 
-def test_viewer_cannot_create_space(viewer) -> None:
-    response = viewer.post(
+def test_viewer_cannot_create_space(auth) -> None:
+    response = auth(VIEWER).post(
         "/v1/spaces",
         json={"slug": f"v-{uuid.uuid4().hex[:8]}", "title": "Nope", "acl_policy": "space_members"},
     )
     assert response.status_code == 403, response.text
 
 
-def test_foreign_space_hidden(api, viewer) -> None:
-    admin = api(dev_user(ADMIN_ID, ["admin"], ["hr", "finance"]))
+def test_foreign_space_hidden(auth, api) -> None:
+    admin = auth(ADMIN)
     finance = _make_space(admin, f"fin-{uuid.uuid4().hex[:6]}")
-    _seed(api, VIEWER_ID, ["viewer"], ["hr"])
 
-    listed = viewer.get("/v1/spaces")
+    listed = auth(VIEWER).get("/v1/spaces")
     assert listed.status_code == 200
     slugs = {item["slug"] for item in listed.json()["items"]}
     assert finance not in slugs
 
-    direct = viewer.get(f"/v1/spaces/{finance}")
+    direct = auth(VIEWER).get(f"/v1/spaces/{finance}")
     assert direct.status_code in (403, 404), "чужое пространство не должно быть доступно по id"
 
 
-def test_all_employees_scope(api) -> None:
-    admin = api(dev_user(ADMIN_ID, ["admin"], ["hr"]))
+def test_all_employees_scope(auth) -> None:
+    admin = auth(ADMIN)
     public_space = _make_space(admin, f"all-{uuid.uuid4().hex[:6]}", acl_policy="all_employees")
-    _seed(api, VIEWER_ID, ["viewer"], ["hr"])
 
-    response = api().get(f"/internal/v1/principals/{VIEWER_ID}/scope")
+    response = admin.get(f"/internal/v1/principals/{VIEWER_ID}/scope")
     assert response.status_code == 200, response.text
     assert public_space in response.json()["spaces"]
 
 
-def test_membership_bumps_policy_version(api) -> None:
-    admin = api(dev_user(ADMIN_ID, ["admin"], ["hr"]))
+def test_membership_bumps_policy_version(auth, api) -> None:
+    admin = auth(ADMIN)
     space = _make_space(admin, f"ver-{uuid.uuid4().hex[:6]}")
+    admin = auth(ADMIN)  # свежий токен: в claims уже есть новое пространство
     subject = f"member-{uuid.uuid4().hex[:6]}"
     _seed(api, subject, ["viewer"], [])
 
-    before = api().get(f"/internal/v1/principals/{subject}/scope").json()["spaces_version"]
+    before = admin.get(f"/internal/v1/principals/{subject}/scope").json()["spaces_version"]
 
     added = admin.put(f"/v1/spaces/{space}/members", json={"user_id": subject, "role": "viewer"})
     assert added.status_code == 200, added.text
 
-    after = api().get(f"/internal/v1/principals/{subject}/scope").json()["spaces_version"]
+    after = admin.get(f"/internal/v1/principals/{subject}/scope").json()["spaces_version"]
     assert after > before, "изменение членства обязано увеличивать policy_version"
 
 
-def test_membership_idempotent(api) -> None:
-    admin = api(dev_user(ADMIN_ID, ["admin"], ["hr"]))
+def test_membership_idempotent(auth, api) -> None:
+    admin = auth(ADMIN)
     space = _make_space(admin, f"idem-{uuid.uuid4().hex[:6]}")
+    admin = auth(ADMIN)  # свежий токен: в claims уже есть новое пространство
     subject = f"idem-{uuid.uuid4().hex[:6]}"
     _seed(api, subject, ["viewer"], [])
 
     admin.put(f"/v1/spaces/{space}/members", json={"user_id": subject, "role": "viewer"})
-    version_once = api().get(f"/internal/v1/principals/{subject}/scope").json()["spaces_version"]
+    version_once = admin.get(f"/internal/v1/principals/{subject}/scope").json()["spaces_version"]
 
     second = admin.put(f"/v1/spaces/{space}/members", json={"user_id": subject, "role": "viewer"})
     assert second.status_code == 200
-    version_twice = api().get(f"/internal/v1/principals/{subject}/scope").json()["spaces_version"]
+    version_twice = admin.get(f"/internal/v1/principals/{subject}/scope").json()["spaces_version"]
     assert version_twice == version_once, "повторное добавление не должно менять политику"
 
 

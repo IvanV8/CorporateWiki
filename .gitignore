@@ -30,3 +30,6 @@ out/
 # IDE
 .idea/
 .vscode/
+deploy/dev-keys/
+.verify-tmp/
+.ruff-cache/

@@ -2,6 +2,10 @@
 
 Гоняется и против реального сервиса, и против tools/mocks/models_mock.py —
 это проверяет взаимозаменяемость мока (BASE_URL=http://localhost:8090).
+
+Сервис требует act-токен или dev-заголовок, поэтому используется фикстура `admin`
+(она добавляет X-Dev-User). Модели должны быть зарегистрированы через MODELS_CONFIG
+и указывать на запущенный рантайм (в dev — мок на :8090).
 """
 
 import json
@@ -12,42 +16,43 @@ import pytest
 pytestmark = pytest.mark.models
 
 
-def _embedding(api, text: str) -> list[float]:
-    response = api().post("/v1/embeddings", json={"model": "bge-m3", "input": [text]})
+def _embedding(client, text: str) -> list[float]:
+    response = client.post("/v1/embeddings", json={"model": "bge-m3", "input": [text]})
     assert response.status_code == 200, response.text
     return response.json()["data"][0]["embedding"]
 
 
-def test_list_models(api) -> None:
-    response = api().get("/v1/models")
+def test_list_models(admin) -> None:
+    response = admin.get("/v1/models")
     assert response.status_code == 200, response.text
-    kinds = {item["kind"] for item in response.json()["items"]}
+    items = response.json()["items"]
+    kinds = {item["kind"] for item in items}
     assert {"chat", "embedding", "rerank"} <= kinds
-    assert all(item["status"] in {"ready", "loading", "degraded", "down"} for item in response.json()["items"])
+    assert all(item["status"] in {"ready", "loading", "degraded", "down"} for item in items)
 
 
-def test_embeddings_shape(api) -> None:
-    vector = _embedding(api, "отпуск без сохранения заработной платы")
+def test_embeddings_shape(admin) -> None:
+    vector = _embedding(admin, "отпуск без сохранения заработной платы")
     assert len(vector) >= 256
     norm = math.sqrt(sum(value * value for value in vector))
     assert abs(norm - 1.0) < 0.05, f"вектор должен быть L2-нормализован, норма={norm}"
 
-    again = _embedding(api, "отпуск без сохранения заработной платы")
+    again = _embedding(admin, "отпуск без сохранения заработной платы")
     assert again == vector, "эмбеддинг обязан быть детерминированным при той же модели"
 
-    other = _embedding(api, "совершенно другой текст про бюджеты")
+    other = _embedding(admin, "совершенно другой текст про бюджеты")
     assert other != vector
 
 
-def test_embeddings_batch_limit(api) -> None:
-    response = api().post(
+def test_embeddings_batch_limit(admin) -> None:
+    response = admin.post(
         "/v1/embeddings", json={"model": "bge-m3", "input": [f"текст {i}" for i in range(129)]}
     )
     assert response.status_code == 422, "батч больше 128 должен отклоняться"
 
 
-def test_rerank_order(api) -> None:
-    response = api().post(
+def test_rerank_order(admin) -> None:
+    response = admin.post(
         "/v1/rerank",
         json={
             "model": "bge-reranker-v2-m3",
@@ -68,8 +73,8 @@ def test_rerank_order(api) -> None:
     assert results[0]["score"] >= results[1]["score"]
 
 
-def test_chat_non_stream(api) -> None:
-    response = api().post(
+def test_chat_non_stream(admin) -> None:
+    response = admin.post(
         "/v1/chat/completions",
         json={
             "model": "qwen2.5-14b-instruct",
@@ -86,11 +91,11 @@ def test_chat_non_stream(api) -> None:
     assert usage["total_tokens"] >= usage["prompt_tokens"]
 
 
-def test_chat_stream(api) -> None:
+def test_chat_stream(admin) -> None:
     chunks = 0
     done = False
 
-    with api().stream(
+    with admin.stream(
         "POST",
         "/v1/chat/completions",
         json={

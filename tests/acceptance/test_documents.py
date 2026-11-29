@@ -1,4 +1,4 @@
-"""Приёмка documents: загрузка, версии, контент, ACL, мягкое удаление.
+﻿"""Приёмка documents: загрузка, версии, контент, ACL, мягкое удаление.
 
 Критерии — docs/briefs/02-documents.md. Загрузка идёт реальным путём:
 presigned URL → S3 (MinIO) → создание документа.
@@ -8,6 +8,8 @@ import uuid
 
 import httpx
 import pytest
+
+from conftest import mint_act_token
 
 pytestmark = pytest.mark.documents
 
@@ -30,11 +32,12 @@ def _upload_and_create(
     ticket = admin.post(
         "/v1/uploads",
         json={"file_name": "doc.pdf", "mime": mime, "size_bytes": len(payload)},
+        headers={"Idempotency-Key": str(uuid.uuid4())},
     )
     assert ticket.status_code == 201, ticket.text
     data = ticket.json()
 
-    put = httpx.put(data["presigned_url"], content=payload, timeout=20.0)
+    put = httpx.put(data["presigned_url"], content=payload, headers={**data.get("headers", {}), "Content-Type": mime}, timeout=20.0)
     assert put.status_code in (200, 204), f"S3 отверг загрузку: {put.status_code} {put.text}"
 
     created = admin.post(
@@ -45,6 +48,7 @@ def _upload_and_create(
             "title": title,
             "doc_type": "policy",
         },
+        headers={"Idempotency-Key": str(uuid.uuid4())},
     )
     assert created.status_code == 202, created.text
     body = created.json()
@@ -69,11 +73,13 @@ def test_duplicate_content(admin) -> None:
     )
 
     ticket = admin.post(
-        "/v1/uploads", json={"file_name": "doc.pdf", "mime": PDF_MIME, "size_bytes": len(content)}
+        "/v1/uploads",
+        json={"file_name": "doc.pdf", "mime": PDF_MIME, "size_bytes": len(content)},
+        headers={"Idempotency-Key": str(uuid.uuid4())},
     )
     assert ticket.status_code == 201
     data = ticket.json()
-    assert httpx.put(data["presigned_url"], content=content, timeout=20.0).status_code in (200, 204)
+    assert httpx.put(data["presigned_url"], content=content, headers={**data.get("headers", {}), "Content-Type": PDF_MIME}, timeout=20.0).status_code in (200, 204)
 
     second = admin.post(
         "/v1/documents",
@@ -83,6 +89,7 @@ def test_duplicate_content(admin) -> None:
             "title": f"Дубль B {uuid.uuid4().hex[:6]}",
             "doc_type": "policy",
         },
+        headers={"Idempotency-Key": str(uuid.uuid4())},
     )
     assert second.status_code == 409, second.text
     problem = second.json()
@@ -93,10 +100,13 @@ def test_duplicate_content(admin) -> None:
 def test_content_with_anchors(admin) -> None:
     document_id, _ = _upload_and_create(admin, space_id="hr", title=f"Контент {uuid.uuid4().hex[:6]}")
 
-    markdown = "# Положение\n\n## 4. Отпуск\n\nТекст про отпуск."
     anchor = "#chunk-abc12345"
+    # Якорь обязан присутствовать в разметке: documents проверяет id-атрибуты.
+    markdown = f"# Положение\n\n<a id=\"{anchor[1:]}\"></a>\n\n## 4. Отпуск\n\nТекст про отпуск."
+    act = mint_act_token(subject="ingest", roles=(), spaces=("hr",), actor_type="service")
     pushed = admin.put(
         f"/internal/v1/documents/{document_id}/versions/1/content",
+        headers={"X-Act-Token": act} if act else {},
         json={
             "markdown": markdown,
             "toc": [{"title": "4. Отпуск", "level": 2, "anchor": anchor}],

@@ -1,10 +1,12 @@
-"""Общие фикстуры приёмочных тестов.
+﻿"""Общие фикстуры приёмочных тестов.
 
 Тесты чёрного ящика: обращаются к сервису по HTTP, не импортируют его код.
 Если сервис не поднят — все тесты скипаются (чтобы отличать «не готово» от «сломано»).
 """
 
+import json
 import os
+import time
 
 import httpx
 import pytest
@@ -23,6 +25,41 @@ VIEWER_ID = "acc-viewer"
 
 ADMIN = os.getenv("DEV_ADMIN", dev_user(ADMIN_ID, ["admin"], ["hr", "finance"]))
 VIEWER = os.getenv("DEV_VIEWER", dev_user(VIEWER_ID, ["viewer"], ["hr"]))
+
+
+def mint_act_token(
+    subject: str = ADMIN_ID,
+    roles: tuple[str, ...] = ("admin",),
+    spaces: tuple[str, ...] = ("hr", "finance"),
+    actor_type: str | None = None,
+) -> str | None:
+    """Подписывает act-токен dev-ключом (deploy/dev-keys) для внутренних эндпоинтов.
+
+    В проде токен выпускает только access; здесь — тестовая эмуляция, чтобы проверять
+    `/internal/**` без поднятого access. Требует `ACT_PRIVATE_KEYS` в окружении.
+    """
+    raw = os.getenv("ACT_PRIVATE_KEYS")
+    if not raw:
+        return None
+    private_pem = json.loads(raw)["dev-1"]
+    kid = os.getenv("ACT_SIGNING_KID", "dev-1")
+    now = int(time.time())
+    payload = {
+        "iss": "access",
+        "aud": os.getenv("ACT_AUDIENCE", "consultant-internal"),
+        "sub": subject,
+        "roles": list(roles),
+        "spaces": list(spaces),
+        "sid": "acceptance",
+        "jti": f"acc-{now}",
+        "iat": now,
+        "exp": now + 60,
+    }
+    if actor_type:
+        payload["actor_type"] = actor_type
+    import jwt  # локальный импорт: нужен только тестам внутренних эндпоинтов
+
+    return jwt.encode(payload, private_pem, algorithm="EdDSA", headers={"kid": kid})
 
 
 @pytest.fixture(scope="session", autouse=True)
