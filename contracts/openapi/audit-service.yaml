@@ -1,0 +1,226 @@
+openapi: 3.1.0
+info:
+  title: Audit Service API
+  version: 1.0.0
+  description: |
+    Append-only журнал действий: кто, что, когда, результат, откуда.
+
+    Сервис **не** является владельцем доменных данных и не блокирует их операции:
+    пишет батчами из шины, деградация не влияет на чат и загрузку. Записи неизменяемы
+    (нет update/delete API), партиционирование по месяцам, retention по политике.
+servers:
+  - url: http://audit:8087
+    description: внутренний вызов, mTLS
+tags: [events, admin, system]
+security:
+  - actToken: []
+paths:
+  /healthz:
+    get:
+      tags: [system]
+      operationId: audit.healthz
+      security: []
+      responses:
+        "200": { description: Процесс жив }
+  /readyz:
+    get:
+      tags: [system]
+      operationId: audit.readyz
+      security: []
+      responses:
+        "200": { description: Готов }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /v1/events:
+    get:
+      tags: [events]
+      operationId: audit.listEvents
+      summary: Поиск по журналу (только admin)
+      parameters:
+        - name: actor_id
+          in: query
+          schema: { type: string }
+        - name: action
+          in: query
+          schema: { type: string, example: document.deleted }
+        - name: entity_type
+          in: query
+          schema: { type: string, enum: [document, version, user, space, session, job, policy] }
+        - name: entity_id
+          in: query
+          schema: { type: string }
+        - name: outcome
+          in: query
+          schema: { type: string, enum: [success, denied, failure] }
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Страница событий
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuditEventPage" }
+        "403": { $ref: "#/components/responses/Problem" }
+
+  /v1/events/{eventId}:
+    parameters:
+      - name: eventId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [events]
+      operationId: audit.getEvent
+      responses:
+        "200":
+          description: Событие
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuditEvent" }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /v1/events/export:
+    get:
+      tags: [events]
+      operationId: audit.exportEvents
+      summary: Экспорт CSV за период (асинхронно при большом объёме)
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+      responses:
+        "200":
+          description: CSV
+          content:
+            text/csv:
+              schema: { type: string }
+        "202":
+          description: Экспорт поставлен в очередь (файл будет доступен по ссылке)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [export_id]
+                properties:
+                  export_id: { type: string }
+        "422": { $ref: "#/components/responses/Problem" }
+
+  /internal/v1/events:
+    post:
+      tags: [events]
+      operationId: audit.ingestEvents
+      summary: Альтернативный приём событий (fallback при недоступности шины)
+      description: |
+        Идемпотентно по `event_id`. Используется relay'ем outbox как резервный канал;
+        при штатной работе не вызывается.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [events]
+              properties:
+                events:
+                  type: array
+                  maxItems: 500
+                  items: { $ref: "#/components/schemas/AuditEvent" }
+      responses:
+        "202":
+          description: Принято
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accepted, duplicated]
+                properties:
+                  accepted: { type: integer }
+                  duplicated: { type: integer }
+
+components:
+  securitySchemes:
+    actToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Act-токен access-service (aud=audit), роль admin
+
+  parameters:
+    Cursor:
+      name: cursor
+      in: query
+      schema: { type: string }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+
+  responses:
+    Problem:
+      description: Ошибка RFC 7807
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        code: { type: string }
+        detail: { type: string }
+        trace_id: { type: string }
+
+    AuditEvent:
+      type: object
+      required: [event_id, occurred_at, action, outcome]
+      properties:
+        event_id: { type: string }
+        occurred_at: { type: string, format: date-time }
+        source: { type: string, example: documents }
+        action:
+          type: string
+          example: document.deleted
+          description: Стабильное имя действия `<домен>.<операция>`
+        entity_type: { type: string, enum: [document, version, user, space, session, job, policy] }
+        entity_id: { type: string }
+        actor:
+          type: object
+          required: [type, id]
+          properties:
+            type: { type: string, enum: [user, service, system] }
+            id: { type: string }
+            display_name: { type: string }
+        outcome: { type: string, enum: [success, denied, failure] }
+        request_id: { type: string }
+        trace_id: { type: string }
+        ip: { type: string }
+        user_agent: { type: string }
+        correlation_id: { type: string }
+        details:
+          type: object
+          additionalProperties: true
+          description: Без полных текстов документов и вопросов (ПДн)
+
+    AuditEventPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/AuditEvent" }
+        next_cursor: { type: string }

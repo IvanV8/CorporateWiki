@@ -1,0 +1,32 @@
+# Полный набор для разработки сервисов и приёмочных тестов.
+# Установка: python -m venv .venv && .venv\Scripts\python -m pip install -r tools/requirements-dev.txt
+
+# Пилот и приёмочные тесты
+fastapi>=0.115
+uvicorn[standard]>=0.32
+pytest>=8.3
+pytest-asyncio>=0.24
+pytest-cov>=6.0
+httpx>=0.28
+
+# Сервисы волны 1+
+pydantic>=2.9
+pydantic-settings>=2.6
+sqlalchemy[asyncio]>=2.0.36
+asyncpg>=0.30
+alembic>=1.14
+pyjwt[crypto]>=2.10
+structlog>=24.4
+prometheus-client>=0.21
+
+# Тестовая обвязка
+fakeredis>=2.26
+respx>=0.22
+aiosqlite>=0.20
+
+# S3 (documents) и локальная замена MinIO
+boto3>=1.35
+moto[server]>=5.0
+
+# Линтер
+ruff>=0.8

@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.internal/schemas/access.policy.changed.v1.json",
+  "title": "access.policy.changed.v1",
+  "description": "Изменение политики доступа: членство, роль, пространство. Все потребители обязаны немедленно инвалидировать кэши scope и ACL.",
+  "type": "object",
+  "required": ["change_type", "policy_version", "occurred_at"],
+  "properties": {
+    "change_type": {
+      "type": "string",
+      "enum": [
+        "space_created",
+        "space_deleted",
+        "member_added",
+        "member_removed",
+        "role_changed",
+        "policy_updated"
+      ]
+    },
+    "space_id": { "type": "string" },
+    "subject_id": {
+      "type": "string",
+      "description": "Пользователь или группа, чьи права изменились"
+    },
+    "role": { "type": "string", "enum": ["admin", "editor", "viewer"] },
+    "policy_version": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Монотонный счётчик; потребитель отбрасывает события старше известной версии"
+    },
+    "effective_scope_ttl_seconds": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 3600,
+      "description": "Сколько ещё живут ранее выданные act-токены; 0 = отзыв немедленно"
+    },
+    "actor": {
+      "type": "object",
+      "required": ["type", "id"],
+      "properties": {
+        "type": { "type": "string", "enum": ["user", "service", "system"] },
+        "id": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "correlation_id": { "type": "string" }
+  },
+  "additionalProperties": false
+}

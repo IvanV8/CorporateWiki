@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.internal/schemas/ingest.stage.changed.v1.json",
+  "title": "ingest.stage.changed.v1",
+  "description": "Смена стадии обработки. Используется documents для read-model статуса и UI-прогресса. Частота ограничена: не более 1 события на 5% прогресса.",
+  "type": "object",
+  "required": ["job_id", "document_id", "version_id", "stage", "status", "progress", "occurred_at"],
+  "properties": {
+    "job_id": { "type": "string", "minLength": 1 },
+    "document_id": { "type": "string", "minLength": 1 },
+    "version_id": { "type": "string", "minLength": 1 },
+    "stage": {
+      "type": "string",
+      "enum": ["fetch", "parse", "chunk", "embed", "write_index", "swap", "publish"]
+    },
+    "status": { "type": "string", "enum": ["pending", "running", "done", "failed"] },
+    "progress": { "type": "integer", "minimum": 0, "maximum": 100 },
+    "items_total": { "type": "integer", "minimum": 0 },
+    "items_done": { "type": "integer", "minimum": 0 },
+    "namespace": { "type": "string" },
+    "error_code": { "type": "string" },
+    "actor": {
+      "type": "object",
+      "required": ["type", "id"],
+      "properties": {
+        "type": { "type": "string", "enum": ["user", "service", "system"] },
+        "id": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "correlation_id": { "type": "string" }
+  },
+  "additionalProperties": false
+}

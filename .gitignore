@@ -1,0 +1,32 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+*.egg-info/
+dist/
+build/
+
+# Локальные данные и секреты
+.env
+*.db
+*.sqlite3
+pilot.db
+
+# Логи и временные файлы
+*.log
+pip-*.log
+.pytest_cache/
+.DS_Store
+Thumbs.db
+
+# Node / web
+node_modules/
+.next/
+out/
+
+# IDE
+.idea/
+.vscode/

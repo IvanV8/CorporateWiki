@@ -1,0 +1,308 @@
+openapi: 3.1.0
+info:
+  title: Access Service API
+  version: 1.0.0
+  description: |
+    Пользователи, роли, пространства, членство и выпуск **act-токенов**.
+
+    Act-токен — единственный носитель прав внутри кластера. Он подписан EdDSA ключом
+    access-service (JWKS раздаётся всем сервисам), живёт 60 с и содержит эффективный
+    scope (`spaces`), который доменные сервисы используют как ACL-фильтр.
+
+    Политика: `fail-closed` для мутаций; кэш 45–60 с для чтения с инвалидацией по
+    событию `access.policy.changed.v1`.
+servers:
+  - url: http://access:8081
+    description: внутренний вызов, mTLS
+tags: [identity, authz, tokens, admin, system]
+security:
+  - bearerAuth: []
+paths:
+  /healthz:
+    get:
+      tags: [system]
+      operationId: access.healthz
+      security: []
+      responses:
+        "200": { description: Процесс жив }
+  /readyz:
+    get:
+      tags: [system]
+      operationId: access.readyz
+      security: []
+      responses:
+        "200": { description: Готов }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /v1/me:
+    get:
+      tags: [identity]
+      operationId: access.getMe
+      summary: Профиль, роли и доступные пространства
+      responses:
+        "200":
+          description: Профиль
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Principal" }
+        "401": { $ref: "#/components/responses/Problem" }
+
+  /v1/tokens:act:
+    post:
+      tags: [tokens]
+      operationId: access.issueActToken
+      summary: Выпустить act-токен для вызова конкретного сервиса
+      description: |
+        Вызывается gateway'ем (и только им) с доверенным mTLS-сертификатом.
+        `aud` определяет целевой сервис проверки токена; `spaces` — эффективный scope.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [subject]
+              properties:
+                subject: { type: string }
+                aud:
+                  type: string
+                  enum: [consultant-internal]
+                  default: consultant-internal
+                  description: |
+                    Единая внутренняя аудитория. Токен передаётся по цепочке
+                    gateway → chat → retrieval/models, поэтому aud не привязан
+                    к конкретному сервису; права ограничивает claim `spaces`.
+                session_id: { type: string }
+                ttl_seconds: { type: integer, minimum: 15, maximum: 120, default: 60 }
+      responses:
+        "200":
+          description: Токен
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ActToken" }
+        "403": { $ref: "#/components/responses/Problem" }
+
+  /v1/authorize:
+    post:
+      tags: [authz]
+      operationId: access.authorize
+      summary: Решение по одному действию (для сложных случаев, не для горячего пути)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AuthorizeRequest" }
+      responses:
+        "200":
+          description: Решение
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthorizeResponse" }
+
+  /v1/spaces:
+    get:
+      tags: [authz]
+      operationId: access.listSpaces
+      responses:
+        "200":
+          description: Пространства
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Space" }
+    post:
+      tags: [admin]
+      operationId: access.createSpace
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateSpaceRequest" }
+      responses:
+        "201":
+          description: Создано
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Space" }
+
+  /v1/spaces/{spaceId}/members:
+    parameters:
+      - name: spaceId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [authz]
+      operationId: access.listMembers
+      responses:
+        "200":
+          description: Участники
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Member" }
+    put:
+      tags: [admin]
+      operationId: access.setMember
+      summary: Выдать/изменить роль участника
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [user_id, role]
+              properties:
+                user_id: { type: string }
+                role: { $ref: "#/components/schemas/Role" }
+      responses:
+        "200":
+          description: Обновлено
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Member" }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /internal/v1/principals/{userId}/scope:
+    parameters:
+      - name: userId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [authz]
+      operationId: access.getEffectiveScope
+      summary: Эффективный scope принципала (кэш 60 с на стороне вызывающего)
+      responses:
+        "200":
+          description: Scope
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EffectiveScope" }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  responses:
+    Problem:
+      description: Ошибка RFC 7807
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        code: { type: string }
+        detail: { type: string }
+        trace_id: { type: string }
+
+    Role:
+      type: string
+      enum: [admin, editor, viewer]
+
+    Space:
+      type: object
+      required: [id, slug, title, acl_policy]
+      properties:
+        id: { type: string, example: hr }
+        slug: { type: string, example: hr }
+        title: { type: string, example: Кадры }
+        acl_policy: { type: string, enum: [space_members, all_employees, explicit] }
+        member_count: { type: integer }
+
+    CreateSpaceRequest:
+      type: object
+      required: [slug, title, acl_policy]
+      properties:
+        slug: { type: string, pattern: "^[a-z0-9][a-z0-9-]{1,63}$" }
+        title: { type: string, maxLength: 200 }
+        acl_policy: { type: string, enum: [space_members, all_employees, explicit] }
+
+    Member:
+      type: object
+      required: [user_id, role]
+      properties:
+        user_id: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        added_at: { type: string, format: date-time }
+
+    Principal:
+      type: object
+      required: [id, email, roles, spaces]
+      properties:
+        id: { type: string }
+        email: { type: string, format: email }
+        display_name: { type: string }
+        roles: { type: array, items: { $ref: "#/components/schemas/Role" } }
+        spaces: { type: array, items: { type: string } }
+
+    EffectiveScope:
+      type: object
+      required: [subject, spaces, roles, expires_at]
+      properties:
+        subject: { type: string }
+        spaces: { type: array, items: { type: string } }
+        roles: { type: array, items: { $ref: "#/components/schemas/Role" } }
+        spaces_version: { type: integer, description: Растёт при изменении политики }
+        expires_at: { type: string, format: date-time }
+
+    ActToken:
+      type: object
+      required: [token, token_type, expires_in, scope]
+      properties:
+        token: { type: string }
+        token_type: { type: string, enum: [Bearer] }
+        expires_in: { type: integer, example: 60 }
+        scope: { $ref: "#/components/schemas/EffectiveScope" }
+
+    AuthorizeRequest:
+      type: object
+      required: [subject, action, resource]
+      properties:
+        subject: { type: string }
+        action:
+          type: string
+          enum: [document.read, document.write, document.delete, space.manage, chat.ask, audit.read, index.admin]
+        resource:
+          type: object
+          required: [type]
+          properties:
+            type: { type: string, enum: [document, space, session, global] }
+            id: { type: string }
+            space_id: { type: string }
+        context:
+          type: object
+          description: Дополнительный контекст (например, черновик/архив)
+          additionalProperties: true
+
+    AuthorizeResponse:
+      type: object
+      required: [allow, reason]
+      properties:
+        allow: { type: boolean }
+        reason: { type: string, example: "role viewer has document.read in space hr" }
+        obligations:
+          type: object
+          description: Условия, которые вызывающий обязан применить (например, скрыть ACL)
+          additionalProperties: true
+        policy_version: { type: integer }

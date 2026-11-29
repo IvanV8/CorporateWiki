@@ -1,0 +1,506 @@
+openapi: 3.1.0
+info:
+  title: Retrieval Service API
+  version: 1.0.0
+  description: |
+    Гибридный поиск по индексу (vector + lexical), RRF-слияние, cross-encoder rerank
+    и управление namespace/alias.
+
+    **Критично:** ACL-фильтр применяется внутри запроса к индексу. Список `space_ids`
+    в теле запроса может только **сузить** scope из act-токена; расширение невозможно.
+
+    Индекс: PostgreSQL + pgvector (HNSW) и `tsvector`/`pg_trgm` для лексики.
+    Абстракция `VectorStore` допускает замену на Qdrant/Milvus без изменения API.
+servers:
+  - url: http://retrieval:8084
+    description: внутренний вызов, mTLS
+tags:
+  - name: search
+  - name: index
+  - name: admin
+  - name: system
+security:
+  - actToken: []
+paths:
+  /healthz:
+    get:
+      tags: [system]
+      operationId: retrieval.healthz
+      security: []
+      responses:
+        "200": { description: Процесс жив }
+  /readyz:
+    get:
+      tags: [system]
+      operationId: retrieval.readyz
+      security: []
+      responses:
+        "200": { description: Индекс доступен }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /v1/search:
+    post:
+      tags: [search]
+      operationId: retrieval.search
+      summary: Гибридный поиск фрагментов
+      description: |
+        Пайплайн: (1) vector top-K ∥ lexical top-K → (2) RRF → (3) optional rerank →
+        (4) расширение соседними чанками и лимит на документ.
+
+        Вызов идемпотентен (read-only), но выполняется через POST из-за размера запроса.
+        Значения `top_k` ограничены сверху: `vector_candidates` ≤ 200, `rerank.top_n` ≤ 20.
+      parameters:
+        - name: X-Timeout-Ms
+          in: header
+          description: Бюджет вызывающего; сервис обязан уложиться или вернуть 503 DEADLINE_EXCEEDED
+          schema: { type: integer, minimum: 50, maximum: 5000, default: 600 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SearchRequest" }
+      responses:
+        "200":
+          description: Результаты поиска
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SearchResponse" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /v1/playground:
+    post:
+      tags: [admin]
+      operationId: retrieval.playground
+      summary: Отладка поиска с полной трассировкой этапов (только admin)
+      description: Возвращает промежуточные списки до/после rerank, веса и тайминги.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/SearchRequest"
+                - type: object
+                  properties:
+                    explain: { type: boolean, default: true }
+      responses:
+        "200":
+          description: Трассировка
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlaygroundResponse" }
+        "403": { $ref: "#/components/responses/Problem" }
+
+  /v1/index/namespaces:
+    get:
+      tags: [index]
+      operationId: retrieval.listNamespaces
+      parameters:
+        - name: alias
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Namespace'ы индекса
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Namespace" }
+    post:
+      tags: [index]
+      operationId: retrieval.createNamespace
+      summary: Создать staging-namespace (новая генерация индекса)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [space_id, generation]
+              properties:
+                space_id: { type: string }
+                generation: { type: string, example: "20261129T170411Z" }
+                mode: { type: string, enum: [staging, live], default: staging }
+      responses:
+        "201":
+          description: Создан
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Namespace" }
+        "409": { $ref: "#/components/responses/Problem" }
+
+  /v1/index/namespaces/{namespace}:
+    parameters:
+      - $ref: "#/components/parameters/Namespace"
+    delete:
+      tags: [index]
+      operationId: retrieval.dropNamespace
+      summary: Удалить namespace (только если не активен ни для одного alias)
+      responses:
+        "202": { description: Удаление принято }
+        "409": { $ref: "#/components/responses/Problem" }
+
+  /v1/index/namespaces/{namespace}/chunks:batchUpsert:
+    parameters:
+      - $ref: "#/components/parameters/Namespace"
+    post:
+      tags: [index]
+      operationId: retrieval.batchUpsertChunks
+      summary: Идемпотентная запись чанков с векторами
+      description: |
+        Ключ идемпотентности — `chunk_id`. Повторная отправка того же чанка обновляет
+        запись. Максимум 500 чанков и 8 МБ на запрос; большие объёмы — несколькими
+        батчами с сохранением порядка `ordinal`.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BatchUpsertRequest" }
+      responses:
+        "200":
+          description: Записано
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BatchUpsertResponse" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+
+  /v1/index/namespaces/{namespace}/chunks:delete:
+    parameters:
+      - $ref: "#/components/parameters/Namespace"
+    post:
+      tags: [index]
+      operationId: retrieval.deleteChunks
+      summary: Удалить чанки документа/версии
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [document_id]
+              properties:
+                document_id: { type: string }
+                version_id:
+                  type: string
+                  description: Если не указан — удаляются все версии документа
+      responses:
+        "200":
+          description: Удалено
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deleted]
+                properties:
+                  deleted: { type: integer }
+
+  /v1/index/namespaces/{namespace}:swap:
+    parameters:
+      - $ref: "#/components/parameters/Namespace"
+    post:
+      tags: [index]
+      operationId: retrieval.swapNamespace
+      summary: Атомарно переключить alias на namespace
+      description: |
+        Основной механизм публикации новой версии без простоя. Переключение алиаса —
+        одна транзакция; читатели видят либо старый, либо новый индекс.
+        Старый namespace удаляется фоновой задачей по TTL (по умолчанию 10 мин).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [alias]
+              properties:
+                alias: { type: string, example: "space-hr" }
+                retain_previous_minutes: { type: integer, minimum: 0, maximum: 1440, default: 10 }
+      responses:
+        "200":
+          description: Переключено
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [alias, active_namespace, previous_namespace]
+                properties:
+                  alias: { type: string }
+                  active_namespace: { type: string }
+                  previous_namespace: { type: string }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+
+  /v1/index/namespaces/{namespace}/stats:
+    get:
+      tags: [index]
+      operationId: retrieval.namespaceStats
+      parameters:
+        - $ref: "#/components/parameters/Namespace"
+      responses:
+        "200":
+          description: Статистика
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NamespaceStats" }
+
+  /v1/index/reindex-hint:
+    post:
+      tags: [admin]
+      operationId: retrieval.reindexHint
+      summary: Пересчитать ACL-поля чанков после смены прав/пространства
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [document_id]
+              properties:
+                document_id: { type: string }
+                space_id: { type: string }
+                acl: { type: array, items: { type: string } }
+      responses:
+        "202": { description: Принято }
+
+components:
+  securitySchemes:
+    actToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Act-токен access-service (aud=retrieval), содержит claims spaces и roles
+
+  parameters:
+    Namespace:
+      name: namespace
+      in: path
+      required: true
+      schema: { type: string, example: "hr-20261129T170411Z" }
+    IdempotencyKeyOptional:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema: { type: string, format: uuid }
+
+  responses:
+    Problem:
+      description: Ошибка RFC 7807
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        code: { type: string }
+        detail: { type: string }
+        trace_id: { type: string }
+
+    SearchRequest:
+      type: object
+      required: [query]
+      properties:
+        query:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        mode:
+          type: string
+          enum: [hybrid, vector, lexical]
+          default: hybrid
+        top_k:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 6
+          description: Итоговое число фрагментов после rerank
+        space_ids:
+          type: array
+          description: Сужение scope; пересекается с spaces из act-токена
+          items: { type: string }
+        filters:
+          type: object
+          properties:
+            document_ids:
+              type: array
+              maxItems: 200
+              items: { type: string }
+            doc_type:
+              type: array
+              items: { type: string }
+            updated_after: { type: string, format: date-time }
+            language: { type: string }
+        rerank:
+          type: object
+          properties:
+            enabled: { type: boolean, default: true }
+            top_n: { type: integer, minimum: 1, maximum: 20, default: 30 }
+            threshold: { type: number, format: float, minimum: 0, maximum: 1 }
+        vector_candidates: { type: integer, minimum: 10, maximum: 200, default: 50 }
+        lexical_candidates: { type: integer, minimum: 10, maximum: 200, default: 50 }
+        expand_neighbors:
+          type: object
+          description: Расширение соседними чанками внутри документа
+          properties:
+            enabled: { type: boolean, default: true }
+            window: { type: integer, minimum: 0, maximum: 2, default: 1 }
+        max_chunks_per_document: { type: integer, minimum: 1, maximum: 10, default: 3 }
+        include_text: { type: boolean, default: true }
+        cache: { type: boolean, default: true }
+
+    SearchHit:
+      type: object
+      required: [chunk_id, document_id, version_id, space_id, heading_path, score_fused, rank]
+      properties:
+        chunk_id: { type: string }
+        document_id: { type: string }
+        version_id: { type: string }
+        space_id: { type: string }
+        ordinal: { type: integer }
+        heading_path: { type: string }
+        text: { type: string }
+        anchor: { type: string, example: "#chunk-01J9" }
+        page_from: { type: integer }
+        page_to: { type: integer }
+        char_start: { type: integer }
+        char_end: { type: integer }
+        score_vector: { type: number, format: float }
+        score_lexical: { type: number, format: float }
+        score_fused: { type: number, format: float }
+        score_rerank: { type: number, format: float }
+        rank: { type: integer, minimum: 1 }
+
+    SearchResponse:
+      type: object
+      required: [results, timings, total_candidates]
+      properties:
+        results:
+          type: array
+          items: { $ref: "#/components/schemas/SearchHit" }
+        total_candidates: { type: integer }
+        acl_scope:
+          type: array
+          description: Эффективный scope, применённый сервисом
+          items: { type: string }
+        cache_hit: { type: boolean }
+        timings:
+          type: object
+          required: [total_ms]
+          properties:
+            embed_ms: { type: number }
+            vector_ms: { type: number }
+            lexical_ms: { type: number }
+            fusion_ms: { type: number }
+            rerank_ms: { type: number }
+            total_ms: { type: number }
+
+    PlaygroundResponse:
+      allOf:
+        - $ref: "#/components/schemas/SearchResponse"
+        - type: object
+          properties:
+            stages:
+              type: object
+              properties:
+                vector:
+                  type: array
+                  items: { $ref: "#/components/schemas/SearchHit" }
+                lexical:
+                  type: array
+                  items: { $ref: "#/components/schemas/SearchHit" }
+                fused:
+                  type: array
+                  items: { $ref: "#/components/schemas/SearchHit" }
+                reranked:
+                  type: array
+                  items: { $ref: "#/components/schemas/SearchHit" }
+            rrf_k: { type: integer, example: 60 }
+
+    ChunkInput:
+      type: object
+      required: [chunk_id, document_id, version_id, space_id, ordinal, heading_path, text, anchor, content_hash]
+      properties:
+        chunk_id: { type: string }
+        document_id: { type: string }
+        version_id: { type: string }
+        space_id: { type: string }
+        acl:
+          type: array
+          description: Дополнительные группы доступа (кроме пространства)
+          items: { type: string }
+        ordinal: { type: integer, minimum: 0 }
+        heading_path: { type: string }
+        text: { type: string, maxLength: 20000 }
+        token_count: { type: integer }
+        anchor: { type: string }
+        page_from: { type: integer }
+        page_to: { type: integer }
+        char_start: { type: integer }
+        char_end: { type: integer }
+        content_hash: { type: string, pattern: "^[a-f0-9]{64}$" }
+        embedding:
+          type: array
+          description: Вектор размерности модели (1024 для bge-m3)
+          items: { type: number, format: float }
+          minItems: 256
+          maxItems: 4096
+
+    BatchUpsertRequest:
+      type: object
+      required: [chunks, embedding_model]
+      properties:
+        embedding_model: { type: string, example: bge-m3 }
+        chunks:
+          type: array
+          maxItems: 500
+          items: { $ref: "#/components/schemas/ChunkInput" }
+
+    BatchUpsertResponse:
+      type: object
+      required: [upserted, skipped]
+      properties:
+        upserted: { type: integer }
+        skipped: { type: integer }
+        timings:
+          type: object
+          properties:
+            write_ms: { type: number }
+            index_ms: { type: number }
+
+    Namespace:
+      type: object
+      required: [namespace, space_id, status]
+      properties:
+        namespace: { type: string }
+        space_id: { type: string }
+        status: { type: string, enum: [building, active, retired] }
+        alias: { type: string }
+        chunk_count: { type: integer }
+        created_at: { type: string, format: date-time }
+
+    NamespaceStats:
+      type: object
+      required: [namespace, chunk_count, document_count]
+      properties:
+        namespace: { type: string }
+        chunk_count: { type: integer }
+        document_count: { type: integer }
+        size_bytes: { type: integer }
+        index_build_ms: { type: number }
+        last_updated_at: { type: string, format: date-time }

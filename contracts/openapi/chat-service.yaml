@@ -1,0 +1,333 @@
+openapi: 3.1.0
+info:
+  title: Chat Service API
+  version: 1.0.0
+  description: |
+    Сессии и сообщения чата, оркестрация RAG-ответа, стриминг через SSE, цитаты.
+
+    Оркестратор: query rewrite → `retrieval.search` → batch resolve документов →
+    `models.chat/completions` (stream) → сборка цитат → сохранение сообщения →
+    событие `chat.message.completed.v1`.
+
+    Сервис **не** ходит в БД других сервисов и не генерирует ответ без контекста:
+    если retrieval вернул пустой результат, стрим завершается событием `no_answer`.
+servers:
+  - url: https://api.internal/chat
+    description: через gateway
+  - url: http://chat:8083
+    description: внутренний вызов, mTLS
+tags:
+  - name: sessions
+  - name: messages
+  - name: system
+security:
+  - actToken: []
+paths:
+  /healthz:
+    get:
+      tags: [system]
+      operationId: chat.healthz
+      security: []
+      responses:
+        "200": { description: Процесс жив }
+  /readyz:
+    get:
+      tags: [system]
+      operationId: chat.readyz
+      security: []
+      responses:
+        "200": { description: Зависимости доступны }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /v1/sessions:
+    get:
+      tags: [sessions]
+      operationId: chat.listSessions
+      description: Только сессии текущего пользователя (sub из act-токена).
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Страница сессий
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionPage" }
+    post:
+      tags: [sessions]
+      operationId: chat.createSession
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateSessionRequest" }
+      responses:
+        "201":
+          description: Создана
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "422": { $ref: "#/components/responses/Problem" }
+
+  /v1/sessions/{sessionId}:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    get:
+      tags: [sessions]
+      operationId: chat.getSession
+      responses:
+        "200":
+          description: Сессия
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "404": { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [sessions]
+      operationId: chat.deleteSession
+      responses:
+        "204": { description: Удалена }
+
+  /v1/sessions/{sessionId}/messages:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    get:
+      tags: [messages]
+      operationId: chat.listMessages
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: История сообщений
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MessagePage" }
+    post:
+      tags: [messages]
+      operationId: chat.sendMessage
+      summary: Задать вопрос (SSE-стрим ответа)
+      description: |
+        Ответ — `text/event-stream`. Порядок событий:
+
+        | event | data | Назначение |
+        |---|---|---|
+        | `meta` | `{message_id, session_id, request_id}` | Начало обработки |
+        | `retrieval` | `{hits, timings, degraded}` | Найденные фрагменты (до генерации) |
+        | `delta` | `{text}` | Очередной токен |
+        | `citation` | `{index, document_id, title, slug, anchor, heading_path, page_from}` | Ссылка `[n]` |
+        | `usage` | `{prompt_tokens, completion_tokens}` | Учёт |
+        | `done` | `{message_id, finish_reason, citations_count}` | Нормальное завершение |
+        | `no_answer` | `{reason, suggestions[]}` | Нет контекста — честный отказ |
+        | `error` | `{code, detail, retryable}` | Ошибка; стрим закрывается |
+
+        Keep-alive: комментарий `: ping` каждые 15 с. Gateway не буферизует поток.
+        `Idempotency-Key` защищает от дублей при ретрае до первого события.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SendMessageRequest" }
+      responses:
+        "200":
+          description: SSE-поток
+          headers:
+            Content-Type:
+              schema: { type: string, example: text/event-stream }
+            Cache-Control:
+              schema: { type: string, example: "no-cache, no-transform" }
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: Поток событий (см. таблицу выше)
+              example: |
+                event: meta
+                data: {"message_id":"01J9...","session_id":"01J8...","request_id":"4bf9..."}
+
+                event: delta
+                data: {"text":"Отпуск"}
+
+                event: citation
+                data: {"index":1,"document_id":"01J7...","title":"Положение об отпусках","slug":"polozhenie-ob-otpuskah","anchor":"#chunk-01J6","heading_path":"4. Отпуск без сохранения ЗП","page_from":4}
+
+                event: done
+                data: {"message_id":"01J9...","finish_reason":"stop","citations_count":1}
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /v1/messages/{messageId}/feedback:
+    parameters:
+      - name: messageId
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      tags: [messages]
+      operationId: chat.submitFeedback
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rating]
+              properties:
+                rating: { type: string, enum: [up, down] }
+                comment: { type: string, maxLength: 1000 }
+                citation_ids: { type: array, items: { type: string } }
+      responses:
+        "204": { description: Принято }
+        "404": { $ref: "#/components/responses/Problem" }
+
+components:
+  securitySchemes:
+    actToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Act-токен access-service (aud=chat)
+
+  parameters:
+    SessionId:
+      name: sessionId
+      in: path
+      required: true
+      schema: { type: string }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, format: uuid }
+    Cursor:
+      name: cursor
+      in: query
+      schema: { type: string }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+
+  responses:
+    Problem:
+      description: Ошибка RFC 7807
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        code: { type: string }
+        detail: { type: string }
+        trace_id: { type: string }
+
+    CreateSessionRequest:
+      type: object
+      properties:
+        title: { type: string, maxLength: 200 }
+        space_ids:
+          type: array
+          description: Ограничить поиск пространствами (сужение scope)
+          items: { type: string }
+        attached_document_id:
+          type: string
+          description: Режим «спросить об этом документе» — фильтр по document_id
+
+    SendMessageRequest:
+      type: object
+      required: [content]
+      properties:
+        content: { type: string, minLength: 1, maxLength: 8000 }
+        stream: { type: boolean, default: true }
+        options:
+          type: object
+          properties:
+            top_k: { type: integer, minimum: 1, maximum: 20, default: 6 }
+            space_ids: { type: array, items: { type: string } }
+            document_ids: { type: array, items: { type: string } }
+            temperature: { type: number, minimum: 0, maximum: 1, default: 0.1 }
+            max_tokens: { type: integer, minimum: 64, maximum: 4096, default: 1200 }
+            language: { type: string }
+            rerank: { type: boolean, default: true }
+            include_debug: { type: boolean, default: false }
+
+    Session:
+      type: object
+      required: [id, user_id, created_at, updated_at, message_count]
+      properties:
+        id: { type: string }
+        user_id: { type: string }
+        title: { type: string }
+        space_ids:
+          type: array
+          items: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        message_count: { type: integer }
+
+    Citation:
+      type: object
+      required: [index, document_id, title, anchor]
+      properties:
+        index: { type: integer, minimum: 1 }
+        document_id: { type: string }
+        version_id: { type: string }
+        title: { type: string }
+        slug: { type: string }
+        space_id: { type: string }
+        anchor: { type: string }
+        heading_path: { type: string }
+        page_from: { type: integer }
+        page_to: { type: integer }
+        score_rerank: { type: number, format: float }
+
+    Message:
+      type: object
+      required: [id, session_id, role, content, created_at]
+      properties:
+        id: { type: string }
+        session_id: { type: string }
+        role: { type: string, enum: [user, assistant] }
+        content: { type: string }
+        citations:
+          type: array
+          items: { $ref: "#/components/schemas/Citation" }
+        finish_reason: { type: string, enum: [stop, length, no_answer, error] }
+        usage:
+          type: object
+          properties:
+            prompt_tokens: { type: integer }
+            completion_tokens: { type: integer }
+            latency_ms: { type: integer }
+        degraded: { type: boolean }
+        created_at: { type: string, format: date-time }
+
+    SessionPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Session" }
+        next_cursor: { type: string }
+
+    MessagePage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Message" }
+        next_cursor: { type: string }

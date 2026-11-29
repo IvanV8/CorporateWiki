@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.internal/schemas/ingest.completed.v1.json",
+  "title": "ingest.completed.v1",
+  "description": "Версия проиндексирована, alias переключён (swap выполнен). Documents переводит версию в is_current=true, документ в status=ready.",
+  "type": "object",
+  "required": [
+    "job_id",
+    "document_id",
+    "version_id",
+    "space_id",
+    "namespace",
+    "chunk_count",
+    "duration_ms",
+    "embedding_model",
+    "occurred_at"
+  ],
+  "properties": {
+    "job_id": { "type": "string", "minLength": 1 },
+    "document_id": { "type": "string", "minLength": 1 },
+    "version_id": { "type": "string", "minLength": 1 },
+    "version_no": { "type": "integer", "minimum": 1 },
+    "space_id": { "type": "string", "minLength": 1 },
+    "namespace": { "type": "string" },
+    "alias": { "type": "string" },
+    "chunk_count": { "type": "integer", "minimum": 0 },
+    "reused_chunks": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Чанки, для которых эмбеддинг взят из кэша по content_hash"
+    },
+    "page_count": { "type": "integer", "minimum": 0 },
+    "duration_ms": { "type": "number", "minimum": 0 },
+    "embedding_model": { "type": "string" },
+    "chunking_version": { "type": "string" },
+    "actor": {
+      "type": "object",
+      "required": ["type", "id"],
+      "properties": {
+        "type": { "type": "string", "enum": ["user", "service", "system"] },
+        "id": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "correlation_id": { "type": "string" }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.internal/schemas/documents.metadata.updated.v1.json",
+  "title": "documents.metadata.updated.v1",
+  "description": "Изменены метаданные документа, пространство или ACL. Retrieval обязан пересчитать ACL-поля чанков; чат инвалидирует кэш цитат.",
+  "type": "object",
+  "required": ["document_id", "changes", "actor", "occurred_at"],
+  "properties": {
+    "document_id": { "type": "string", "minLength": 1 },
+    "changes": {
+      "type": "object",
+      "minProperties": 1,
+      "properties": {
+        "title": { "type": "string" },
+        "space_id": { "type": "string" },
+        "doc_type": { "type": "string" },
+        "tags": { "type": "array", "items": { "type": "string" } },
+        "acl": { "type": "array", "items": { "type": "string" } }
+      },
+      "additionalProperties": false
+    },
+    "previous": {
+      "type": "object",
+      "properties": {
+        "space_id": { "type": "string" },
+        "acl": { "type": "array", "items": { "type": "string" } }
+      },
+      "additionalProperties": false
+    },
+    "requires_reindex": {
+      "type": "boolean",
+      "description": "true, если изменились ACL/пространство и нужна переиндексация метаданных"
+    },
+    "actor": {
+      "type": "object",
+      "required": ["type", "id"],
+      "properties": {
+        "type": { "type": "string", "enum": ["user", "service", "system"] },
+        "id": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "correlation_id": { "type": "string" }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.internal/schemas/documents.deleted.v1.json",
+  "title": "documents.deleted.v1",
+  "description": "Документ мягко удалён. Каскад: ingest отменяет задания и чистит индекс, retrieval исключает из выдачи, chat инвалидирует кэш, access чистит ссылки ACL, audit фиксирует.",
+  "type": "object",
+  "required": ["document_id", "space_id", "reason", "actor", "occurred_at"],
+  "properties": {
+    "document_id": { "type": "string", "minLength": 1 },
+    "space_id": { "type": "string", "minLength": 1 },
+    "version_ids": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Все версии документа на момент удаления"
+    },
+    "reason": {
+      "type": "string",
+      "enum": ["user_request", "retention_policy", "source_removed", "duplicate", "gdpr"]
+    },
+    "purge_after": {
+      "type": "string",
+      "format": "date-time",
+      "description": "После этого момента допустима физическая очистка"
+    },
+    "actor": {
+      "type": "object",
+      "required": ["type", "id"],
+      "properties": {
+        "type": { "type": "string", "enum": ["user", "service", "system"] },
+        "id": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "correlation_id": { "type": "string" }
+  },
+  "additionalProperties": false
+}

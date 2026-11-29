@@ -1,0 +1,66 @@
+{
+  "_comment": "Пример пары запрос/ответ для POST /v1/search. ACL-скоуп берётся из act-токена: space_ids сужают его, но не расширяют.",
+  "request": {
+    "query": "сколько дней отпуска без сохранения зарплаты",
+    "mode": "hybrid",
+    "top_k": 6,
+    "space_ids": ["hr"],
+    "filters": { "doc_type": ["policy"], "updated_after": "2025-01-01T00:00:00Z" },
+    "rerank": { "enabled": true, "top_n": 30, "threshold": 0.15 },
+    "expand_neighbors": { "enabled": true, "window": 1 },
+    "max_chunks_per_document": 3
+  },
+  "response": {
+    "results": [
+      {
+        "chunk_id": "01J9F4A2Q7W3E5R8T1Y6U0I9OP",
+        "document_id": "01J9F3K8Y6Q2N7V4M1X0T5B8ZC",
+        "version_id": "01J9F3K8Y6Q2N7V4M1X0T5B8ZD",
+        "space_id": "hr",
+        "ordinal": 12,
+        "heading_path": "Положение об отпусках > 4. Отпуск без сохранения заработной платы",
+        "text": "Работнику может быть предоставлен отпуск без сохранения заработной платы по семейным обстоятельствам и другим уважительным причинам на срок до 14 календарных дней...",
+        "anchor": "#chunk-01J9F4A2",
+        "page_from": 4,
+        "page_to": 4,
+        "char_start": 5821,
+        "char_end": 6430,
+        "score_vector": 0.8123,
+        "score_lexical": 0.4411,
+        "score_fused": 0.0328,
+        "score_rerank": 0.9211,
+        "rank": 1
+      },
+      {
+        "chunk_id": "01J9F4A2Q7W3E5R8T1Y6U0I9OQ",
+        "document_id": "01J9F3K8Y6Q2N7V4M1X0T5B8ZC",
+        "version_id": "01J9F3K8Y6Q2N7V4M1X0T5B8ZD",
+        "space_id": "hr",
+        "ordinal": 13,
+        "heading_path": "Положение об отпусках > 4. Отпуск без сохранения заработной платы",
+        "text": "Указанный отпуск предоставляется по письменному заявлению работника и оформляется приказом руководителя подразделения.",
+        "anchor": "#chunk-01J9F4A3",
+        "page_from": 4,
+        "page_to": 4,
+        "char_start": 6431,
+        "char_end": 6620,
+        "score_vector": 0.7742,
+        "score_lexical": 0.3018,
+        "score_fused": 0.0291,
+        "score_rerank": 0.8874,
+        "rank": 2
+      }
+    ],
+    "total_candidates": 78,
+    "acl_scope": ["hr", "hr-policies"],
+    "cache_hit": false,
+    "timings": {
+      "embed_ms": 41,
+      "vector_ms": 88,
+      "lexical_ms": 23,
+      "fusion_ms": 4,
+      "rerank_ms": 132,
+      "total_ms": 288
+    }
+  }
+}

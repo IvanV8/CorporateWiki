@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.internal/schemas/models.usage.recorded.v1.json",
+  "title": "models.usage.recorded.v1",
+  "description": "Учёт использования моделей. Аудит и (на этапе 2) квоты/биллинг внутри организации. Не содержит текстов запросов.",
+  "type": "object",
+  "required": ["model", "kind", "request_id", "occurred_at"],
+  "properties": {
+    "model": { "type": "string", "example": "qwen2.5-14b-instruct" },
+    "kind": { "type": "string", "enum": ["chat", "embedding", "rerank"] },
+    "request_id": { "type": "string" },
+    "user_id": { "type": "string" },
+    "caller": {
+      "type": "string",
+      "enum": ["chat", "ingest", "retrieval", "documents", "other"]
+    },
+    "prompt_tokens": { "type": "integer", "minimum": 0 },
+    "completion_tokens": { "type": "integer", "minimum": 0 },
+    "cached_tokens": { "type": "integer", "minimum": 0 },
+    "items": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Количество текстов для embeddings/rerank"
+    },
+    "ttft_ms": { "type": "integer", "minimum": 0 },
+    "duration_ms": { "type": "integer", "minimum": 0 },
+    "model_fallback_used": { "type": "boolean" },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "correlation_id": { "type": "string" }
+  },
+  "additionalProperties": false
+}

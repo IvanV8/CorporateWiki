@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.internal/schemas/chat.message.completed.v1.json",
+  "title": "chat.message.completed.v1",
+  "description": "Ответ ассистента сформирован и сохранён. Используется аудитом и аналитикой качества (RAGAS-выборки). Текст вопроса не передаётся — только хэш и длина (ПДн).",
+  "type": "object",
+  "required": [
+    "session_id",
+    "message_id",
+    "user_id",
+    "finish_reason",
+    "citations_count",
+    "latency_ms",
+    "degraded",
+    "occurred_at"
+  ],
+  "properties": {
+    "session_id": { "type": "string", "minLength": 1 },
+    "message_id": { "type": "string", "minLength": 1 },
+    "user_id": { "type": "string" },
+    "space_ids": { "type": "array", "items": { "type": "string" } },
+    "question_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "question_chars": { "type": "integer", "minimum": 0 },
+    "finish_reason": {
+      "type": "string",
+      "enum": ["stop", "length", "no_answer", "error"]
+    },
+    "citations_count": { "type": "integer", "minimum": 0 },
+    "document_ids": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Документы, попавшие в цитаты"
+    },
+    "retrieval_hits": { "type": "integer", "minimum": 0 },
+    "latency_ms": { "type": "integer", "minimum": 0 },
+    "ttft_ms": { "type": "integer", "minimum": 0 },
+    "prompt_tokens": { "type": "integer", "minimum": 0 },
+    "completion_tokens": { "type": "integer", "minimum": 0 },
+    "model": { "type": "string" },
+    "degraded": {
+      "type": "boolean",
+      "description": "true, если сработал fallback (lexical-only, резервная модель, без rerank)"
+    },
+    "degraded_reason": { "type": "string" },
+    "actor": {
+      "type": "object",
+      "required": ["type", "id"],
+      "properties": {
+        "type": { "type": "string", "enum": ["user", "service", "system"] },
+        "id": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "correlation_id": { "type": "string" }
+  },
+  "additionalProperties": false
+}

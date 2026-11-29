@@ -1,0 +1,250 @@
+asyncapi: 3.0.0
+info:
+  title: Consultant Event Bus
+  version: 1.0.0
+  description: |
+    Асинхронные контракты интеграции. Транспорт — NATS JetStream (альтернатива Kafka
+    без изменения контрактов). Конверт — CloudEvents 1.0, структурированный JSON.
+
+    Инварианты:
+    - доставка at-least-once, порядок — в пределах `subject`/партиции;
+    - публикация через transactional outbox;
+    - потребитель идемпотентен по `id` события;
+    - 5 попыток с экспоненциальным backoff → DLQ;
+    - breaking-изменение = новый тип `.v2`.
+  contact:
+    name: Platform Team
+defaultContentType: application/json
+servers:
+  production:
+    host: nats://nats.consultant.svc:4222
+    protocol: nats
+    description: JetStream, stream `EVENTS`, subjects `events.>`
+  staging:
+    host: nats://nats.staging.svc:4222
+    protocol: nats
+
+channels:
+  documentsVersionCreated:
+    address: events.documents.version.created.v1
+    description: Новая версия документа — триггер индексации
+    messages:
+      DocumentVersionCreated:
+        $ref: "#/components/messages/DocumentVersionCreated"
+  documentsMetadataUpdated:
+    address: events.documents.metadata.updated.v1
+    description: Изменились метаданные/ACL/пространство — нужна переиндексация ACL-полей
+    messages:
+      DocumentMetadataUpdated:
+        $ref: "#/components/messages/DocumentMetadataUpdated"
+  documentsDeleted:
+    address: events.documents.deleted.v1
+    description: Мягкое удаление — каскад по всем потребителям
+    messages:
+      DocumentDeleted:
+        $ref: "#/components/messages/DocumentDeleted"
+  ingestStageChanged:
+    address: events.ingest.stage.changed.v1
+    description: Прогресс обработки для UI
+    messages:
+      IngestStageChanged:
+        $ref: "#/components/messages/IngestStageChanged"
+  ingestCompleted:
+    address: events.ingest.completed.v1
+    description: Версия проиндексирована и опубликована (swap выполнен)
+    messages:
+      IngestCompleted:
+        $ref: "#/components/messages/IngestCompleted"
+  ingestFailed:
+    address: events.ingest.failed.v1
+    description: Обработка не удалась после ретраев
+    messages:
+      IngestFailed:
+        $ref: "#/components/messages/IngestFailed"
+  chatMessageCompleted:
+    address: events.chat.message.completed.v1
+    description: Ответ ассистента сформирован (аудит, аналитика качества)
+    messages:
+      ChatMessageCompleted:
+        $ref: "#/components/messages/ChatMessageCompleted"
+  accessPolicyChanged:
+    address: events.access.policy.changed.v1
+    description: Изменились права/членство — инвалидация кэшей
+    messages:
+      AccessPolicyChanged:
+        $ref: "#/components/messages/AccessPolicyChanged"
+  modelsUsageRecorded:
+    address: events.models.usage.recorded.v1
+    description: Учёт токенов по запросу
+    messages:
+      ModelsUsageRecorded:
+        $ref: "#/components/messages/ModelsUsageRecorded"
+
+operations:
+  documentVersionCreatedReceive:
+    action: receive
+    channel:
+      $ref: "#/channels/documentsVersionCreated"
+    summary: ingest запускает pipeline по новой версии
+    x-consumers: [ingest]
+  documentMetadataUpdatedReceive:
+    action: receive
+    channel:
+      $ref: "#/channels/documentsMetadataUpdated"
+    x-consumers: [retrieval, audit]
+  documentDeletedReceive:
+    action: receive
+    channel:
+      $ref: "#/channels/documentsDeleted"
+    x-consumers: [ingest, retrieval, chat, access, audit]
+  ingestStageChangedReceive:
+    action: receive
+    channel:
+      $ref: "#/channels/ingestStageChanged"
+    x-consumers: [documents, audit]
+  ingestCompletedReceive:
+    action: receive
+    channel:
+      $ref: "#/channels/ingestCompleted"
+    x-consumers: [documents, audit]
+  ingestFailedReceive:
+    action: receive
+    channel:
+      $ref: "#/channels/ingestFailed"
+    x-consumers: [documents, audit]
+  chatMessageCompletedReceive:
+    action: receive
+    channel:
+      $ref: "#/channels/chatMessageCompleted"
+    x-consumers: [audit]
+  accessPolicyChangedReceive:
+    action: receive
+    channel:
+      $ref: "#/channels/accessPolicyChanged"
+    x-consumers: [gateway, documents, retrieval]
+  modelsUsageRecordedReceive:
+    action: receive
+    channel:
+      $ref: "#/channels/modelsUsageRecorded"
+    x-consumers: [audit]
+
+components:
+  schemas:
+    CloudEvent:
+      type: object
+      required: [specversion, id, source, type, time, datacontenttype, data]
+      properties:
+        specversion: { type: string, const: "1.0" }
+        id: { type: string, description: "ULID, ключ дедупликации" }
+        source: { type: string, enum: [documents, ingest, chat, access, models] }
+        type:
+          type: string
+          pattern: "^(documents|ingest|chat|access|models)\\.[a-z0-9.]+\\.[a-z0-9.]+\\.v[0-9]+$"
+        subject: { type: string, description: "<entity>/<id>" }
+        time: { type: string, format: date-time }
+        datacontenttype: { type: string, const: application/json }
+        dataschema: { type: string, format: uri }
+        traceparent: { type: string }
+        data: { type: object }
+      additionalProperties: false
+
+  messages:
+    DocumentVersionCreated:
+      name: DocumentVersionCreated
+      title: documents.version.created.v1
+      contentType: application/json
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/CloudEvent"
+          - type: object
+            properties:
+              data:
+                $ref: "./schemas/documents.version.created.v1.json"
+    DocumentMetadataUpdated:
+      name: DocumentMetadataUpdated
+      title: documents.metadata.updated.v1
+      contentType: application/json
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/CloudEvent"
+          - type: object
+            properties:
+              data:
+                $ref: "./schemas/documents.metadata.updated.v1.json"
+    DocumentDeleted:
+      name: DocumentDeleted
+      title: documents.deleted.v1
+      contentType: application/json
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/CloudEvent"
+          - type: object
+            properties:
+              data:
+                $ref: "./schemas/documents.deleted.v1.json"
+    IngestStageChanged:
+      name: IngestStageChanged
+      title: ingest.stage.changed.v1
+      contentType: application/json
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/CloudEvent"
+          - type: object
+            properties:
+              data:
+                $ref: "./schemas/ingest.stage.changed.v1.json"
+    IngestCompleted:
+      name: IngestCompleted
+      title: ingest.completed.v1
+      contentType: application/json
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/CloudEvent"
+          - type: object
+            properties:
+              data:
+                $ref: "./schemas/ingest.completed.v1.json"
+    IngestFailed:
+      name: IngestFailed
+      title: ingest.failed.v1
+      contentType: application/json
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/CloudEvent"
+          - type: object
+            properties:
+              data:
+                $ref: "./schemas/ingest.failed.v1.json"
+    ChatMessageCompleted:
+      name: ChatMessageCompleted
+      title: chat.message.completed.v1
+      contentType: application/json
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/CloudEvent"
+          - type: object
+            properties:
+              data:
+                $ref: "./schemas/chat.message.completed.v1.json"
+    AccessPolicyChanged:
+      name: AccessPolicyChanged
+      title: access.policy.changed.v1
+      contentType: application/json
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/CloudEvent"
+          - type: object
+            properties:
+              data:
+                $ref: "./schemas/access.policy.changed.v1.json"
+    ModelsUsageRecorded:
+      name: ModelsUsageRecorded
+      title: models.usage.recorded.v1
+      contentType: application/json
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/CloudEvent"
+          - type: object
+            properties:
+              data:
+                $ref: "./schemas/models.usage.recorded.v1.json"

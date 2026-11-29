@@ -1,0 +1,339 @@
+openapi: 3.1.0
+info:
+  title: Models Gateway API
+  version: 1.0.0
+  description: |
+    Единый шлюз к локальным моделям. Изолирует доменные сервисы от конкретного рантайма
+    (vLLM / Ollama / TEI), даёт реестр моделей, квоты, учёт токенов, fallback и кэш.
+
+    Реализует подмножество OpenAI-совместимого протокола для completions и собственные
+    эндпоинты для embeddings/rerank (TEI-совместимые по семантике). Внешние API запрещены.
+servers:
+  - url: http://models:8086
+    description: внутренний вызов, mTLS
+tags: [chat, embeddings, rerank, admin, system]
+security:
+  - actToken: []
+paths:
+  /healthz:
+    get:
+      tags: [system]
+      operationId: models.healthz
+      security: []
+      responses:
+        "200": { description: Процесс жив }
+  /readyz:
+    get:
+      tags: [system]
+      operationId: models.readyz
+      security: []
+      responses:
+        "200": { description: Хотя бы одна модель доступна }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /v1/models:
+    get:
+      tags: [admin]
+      operationId: models.listModels
+      responses:
+        "200":
+          description: Реестр моделей
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/ModelInfo" }
+
+  /v1/chat/completions:
+    post:
+      tags: [chat]
+      operationId: models.chatCompletions
+      summary: Генерация (stream и non-stream)
+      description: |
+        `stream=true` → `text/event-stream` с чанками в формате OpenAI
+        (`data: {...}` / `data: [DONE]`). Таймаут TTFT — 20 с, общий — 120 с.
+        При недоступности основной модели — fallback на резервную, если включён.
+      parameters:
+        - name: X-Timeout-Ms
+          in: header
+          schema: { type: integer, minimum: 100, maximum: 300000 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChatRequest" }
+      responses:
+        "200":
+          description: Ответ (JSON или SSE)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatResponse" }
+            text/event-stream:
+              schema: { type: string }
+              example: |
+                data: {"id":"cmpl-01J9","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"Отпуск"},"finish_reason":null}]}
+
+                data: [DONE]
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /v1/embeddings:
+    post:
+      tags: [embeddings]
+      operationId: models.createEmbeddings
+      summary: Эмбеддинги для чанков (батч до 128) и для запросов
+      description: |
+        Кэш по `(model, sha256(text))` в Redis, TTL 30 дней. Ответ содержит `cached`
+        на элемент, чтобы ingest мог считать экономию.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EmbeddingsRequest" }
+      responses:
+        "200":
+          description: Векторы
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EmbeddingsResponse" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /v1/rerank:
+    post:
+      tags: [rerank]
+      operationId: models.rerank
+      summary: Cross-encoder rerank
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RerankRequest" }
+      responses:
+        "200":
+          description: Оценки релевантности, отсортированные по убыванию
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RerankResponse" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /v1/usage:
+    get:
+      tags: [admin]
+      operationId: models.getUsage
+      description: Агрегированный учёт токенов (только admin)
+      parameters:
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+        - name: group_by
+          in: query
+          schema: { type: string, enum: [model, user, day], default: day }
+      responses:
+        "200":
+          description: Учёт
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/UsageRecord" }
+
+components:
+  securitySchemes:
+    actToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Act-токен access-service (aud=models)
+
+  responses:
+    Problem:
+      description: Ошибка RFC 7807
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        code: { type: string }
+        detail: { type: string }
+        trace_id: { type: string }
+        retry_after: { type: integer }
+
+    ModelInfo:
+      type: object
+      required: [id, kind, capabilities, status]
+      properties:
+        id: { type: string, example: qwen2.5-14b-instruct }
+        kind: { type: string, enum: [chat, embedding, rerank] }
+        runtime: { type: string, enum: [vllm, ollama, tei, mock] }
+        context_window: { type: integer, example: 32768 }
+        dimension: { type: integer, description: Только для embedding }
+        capabilities:
+          type: array
+          items: { type: string, enum: [stream, json_mode, tools] }
+        status: { type: string, enum: [ready, loading, degraded, down] }
+        is_default: { type: boolean }
+        max_batch: { type: integer }
+
+    ChatMessage:
+      type: object
+      required: [role, content]
+      properties:
+        role: { type: string, enum: [system, user, assistant] }
+        content: { type: string }
+
+    ChatRequest:
+      type: object
+      required: [model, messages]
+      properties:
+        model: { type: string, example: qwen2.5-14b-instruct }
+        messages:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: { $ref: "#/components/schemas/ChatMessage" }
+        temperature: { type: number, minimum: 0, maximum: 2, default: 0.1 }
+        top_p: { type: number, minimum: 0, maximum: 1, default: 0.9 }
+        max_tokens: { type: integer, minimum: 1, maximum: 4096, default: 1200 }
+        stop: { type: array, maxItems: 4, items: { type: string } }
+        stream: { type: boolean, default: false }
+        seed: { type: integer }
+        response_format:
+          type: object
+          properties:
+            type: { type: string, enum: [text, json_object] }
+        user: { type: string, description: sub для учёта квот }
+        fallback:
+          type: object
+          properties:
+            enabled: { type: boolean, default: true }
+            models: { type: array, items: { type: string } }
+
+    ChatChoice:
+      type: object
+      required: [index, message, finish_reason]
+      properties:
+        index: { type: integer }
+        message: { $ref: "#/components/schemas/ChatMessage" }
+        finish_reason: { type: string, enum: [stop, length, content_filter] }
+
+    ChatResponse:
+      type: object
+      required: [id, model, choices, usage]
+      properties:
+        id: { type: string }
+        object: { type: string, example: chat.completion }
+        model: { type: string }
+        created: { type: integer }
+        choices:
+          type: array
+          items: { $ref: "#/components/schemas/ChatChoice" }
+        usage:
+          type: object
+          required: [prompt_tokens, completion_tokens]
+          properties:
+            prompt_tokens: { type: integer }
+            completion_tokens: { type: integer }
+            total_tokens: { type: integer }
+        model_fallback_used: { type: boolean }
+
+    EmbeddingsRequest:
+      type: object
+      required: [model, input]
+      properties:
+        model: { type: string, example: bge-m3 }
+        input:
+          oneOf:
+            - type: string
+            - type: array
+              maxItems: 128
+              items: { type: string }
+        normalize: { type: boolean, default: true }
+        truncate: { type: boolean, default: true }
+
+    EmbeddingsResponse:
+      type: object
+      required: [model, data, usage]
+      properties:
+        model: { type: string }
+        data:
+          type: array
+          items:
+            type: object
+            required: [index, embedding, cached]
+            properties:
+              index: { type: integer }
+              embedding:
+                type: array
+                items: { type: number, format: float }
+              cached: { type: boolean }
+        usage:
+          type: object
+          properties:
+            prompt_tokens: { type: integer }
+            cache_hits: { type: integer }
+
+    RerankRequest:
+      type: object
+      required: [model, query, documents]
+      properties:
+        model: { type: string, example: bge-reranker-v2-m3 }
+        query: { type: string }
+        documents:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: object
+            required: [id, text]
+            properties:
+              id: { type: string }
+              text: { type: string, maxLength: 8000 }
+        top_n: { type: integer, minimum: 1, maximum: 100 }
+        return_documents: { type: boolean, default: false }
+
+    RerankResponse:
+      type: object
+      required: [model, results]
+      properties:
+        model: { type: string }
+        results:
+          type: array
+          items:
+            type: object
+            required: [id, score, rank]
+            properties:
+              id: { type: string }
+              index: { type: integer }
+              score: { type: number, format: float }
+              rank: { type: integer, minimum: 1 }
+
+    UsageRecord:
+      type: object
+      required: [model, prompt_tokens, completion_tokens, requests]
+      properties:
+        model: { type: string }
+        user: { type: string }
+        day: { type: string, format: date }
+        prompt_tokens: { type: integer }
+        completion_tokens: { type: integer }
+        requests: { type: integer }
+        avg_ttft_ms: { type: number }

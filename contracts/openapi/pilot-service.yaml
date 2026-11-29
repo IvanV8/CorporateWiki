@@ -1,0 +1,198 @@
+openapi: 3.1.0
+info:
+  title: Pilot Service API
+  version: 1.0.0
+  description: |
+    Пилотный сервис для проверки процесса разработки. Намеренно маленький, но содержит
+    все паттерны, которые важны в боевых сервисах: контракт-первый подход, RFC 7807,
+    идемпотентность, ACL-фильтрация, пагинация, мягкое удаление.
+
+    Стек пилота: FastAPI + SQLite (без Postgres, Docker, NATS и S3).
+    Аутентификация — только dev-заголовок `X-Dev-User` (act-токены в пилоте не реализуются).
+    Порт по умолчанию — 8095.
+servers:
+  - url: http://localhost:8095
+tags:
+  - name: echo
+  - name: system
+security:
+  - devUser: []
+paths:
+  /healthz:
+    get:
+      tags: [system]
+      operationId: pilot.healthz
+      security: []
+      responses:
+        "200":
+          description: Процесс жив
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, example: ok }
+  /readyz:
+    get:
+      tags: [system]
+      operationId: pilot.readyz
+      security: []
+      responses:
+        "200":
+          description: БД доступна
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, example: ready }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /v1/echo:
+    post:
+      tags: [echo]
+      operationId: pilot.createEcho
+      summary: Создать запись (идемпотентно по Idempotency-Key)
+      description: |
+        `Idempotency-Key` обязателен и скоупится парой `(actor, route)`.
+        Повтор с тем же телом возвращает тот же ответ и заголовок
+        `Idempotency-Replayed: true`. Повтор с другим телом — 422.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateEchoRequest" }
+      responses:
+        "201":
+          description: Создано (или повтор)
+          headers:
+            Idempotency-Replayed:
+              schema: { type: string, enum: ["true", "false"] }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Echo" }
+        "422": { $ref: "#/components/responses/Problem" }
+    get:
+      tags: [echo]
+      operationId: pilot.listEchoes
+      summary: Список записей, видимых в ACL-скоупе
+      description: Свежие сверху. Удалённые не возвращаются.
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: cursor
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Страница
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EchoPage" }
+        "422": { $ref: "#/components/responses/Problem" }
+
+  /v1/echo/{echoId}:
+    parameters:
+      - $ref: "#/components/parameters/EchoId"
+    get:
+      tags: [echo]
+      operationId: pilot.getEcho
+      responses:
+        "200":
+          description: Запись
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Echo" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "410": { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [echo]
+      operationId: pilot.deleteEcho
+      summary: Мягкое удаление
+      responses:
+        "204": { description: Удалено }
+        "404": { $ref: "#/components/responses/Problem" }
+        "410": { $ref: "#/components/responses/Problem" }
+
+components:
+  securitySchemes:
+    devUser:
+      type: apiKey
+      in: header
+      name: X-Dev-User
+      description: "<id>:<role1,role2>:<space1,space2> — только для разработки"
+
+  parameters:
+    EchoId:
+      name: echoId
+      in: path
+      required: true
+      schema: { type: string }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, format: uuid }
+
+  responses:
+    Problem:
+      description: Ошибка RFC 7807
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        code:
+          type: string
+          enum:
+            - MISSING_IDEMPOTENCY_KEY
+            - IDEMPOTENCY_KEY_REUSED
+            - VALIDATION_ERROR
+            - ECHO_NOT_FOUND
+            - ECHO_DELETED
+            - STORAGE_UNAVAILABLE
+        detail: { type: string }
+        trace_id: { type: string }
+
+    CreateEchoRequest:
+      type: object
+      required: [message, space_id]
+      additionalProperties: false
+      properties:
+        message: { type: string, minLength: 1, maxLength: 500 }
+        space_id:
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: "^[a-z0-9][a-z0-9-]*$"
+
+    Echo:
+      type: object
+      required: [id, message, space_id, status, created_at]
+      properties:
+        id: { type: string, example: 01J9F3K8Y6Q2N7V4M1X0T5B8ZC }
+        message: { type: string }
+        space_id: { type: string }
+        status: { type: string, enum: [queued, done] }
+        created_at: { type: string, format: date-time }
+
+    EchoPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Echo" }
+        next_cursor: { type: [string, "null"] }

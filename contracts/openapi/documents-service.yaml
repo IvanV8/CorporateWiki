@@ -1,0 +1,661 @@
+openapi: 3.1.0
+info:
+  title: Documents Service API
+  version: 1.0.0
+  description: |
+    Документы, версии, wiki-метаданные, загрузка файлов.
+
+    Сервис — единственный владелец `pg-docs` и бакета `s3://docs`. Остальные сервисы
+    обращаются только через этот API. Загрузка файла двухшаговая: presigned PUT в S3,
+    затем создание документа по `upload_id` (файл не проходит через gateway).
+  contact:
+    name: Platform Team
+servers:
+  - url: https://api.internal/documents
+    description: через gateway (внешний трафик)
+  - url: http://documents:8082
+    description: прямой внутренний вызов, mTLS
+tags:
+  - name: uploads
+  - name: wiki
+  - name: admin
+  - name: system
+security:
+  - actToken: []
+paths:
+  /healthz:
+    get:
+      tags: [system]
+      operationId: documents.healthz
+      security: []
+      responses:
+        "200":
+          description: Процесс жив
+          content:
+            text/plain:
+              schema: { type: string, example: ok }
+  /readyz:
+    get:
+      tags: [system]
+      operationId: documents.readyz
+      security: []
+      responses:
+        "200": { description: Готов принимать трафик }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /v1/uploads:
+    post:
+      tags: [uploads]
+      operationId: documents.createUpload
+      summary: Выдать presigned URL для загрузки файла
+      description: |
+        `Idempotency-Key` обязателен. Файл загружается напрямую в S3, минуя gateway.
+        После загрузки клиент вызывает `POST /v1/documents` с `upload_id`.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [file_name, mime, size_bytes]
+              properties:
+                file_name: { type: string, maxLength: 255 }
+                mime:
+                  type: string
+                  enum:
+                    - application/pdf
+                    - application/vnd.openxmlformats-officedocument.wordprocessingml.document
+                    - application/vnd.openxmlformats-officedocument.presentationml.presentation
+                    - application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+                    - text/markdown
+                    - text/plain
+                    - text/html
+                size_bytes: { type: integer, minimum: 1, maximum: 52428800 }
+                sha256: { type: string, pattern: "^[a-f0-9]{64}$" }
+      responses:
+        "201":
+          description: Загрузка разрешена
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UploadTicket" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+
+  /v1/documents:
+    get:
+      tags: [wiki]
+      operationId: documents.listDocuments
+      summary: Каталог документов (с ACL-фильтром по act-токену)
+      parameters:
+        - name: space_id
+          in: query
+          schema: { type: string }
+        - name: q
+          in: query
+          description: Поиск по названию/тексту заголовков (не RAG)
+          schema: { type: string, maxLength: 200 }
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/DocumentStatus" }
+        - name: tag
+          in: query
+          schema: { type: string }
+        - name: sort
+          in: query
+          schema: { type: string, enum: ["updated_at:desc", "title:asc", "created_at:desc"], default: "updated_at:desc" }
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Страница документов
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DocumentPage" }
+        "401": { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [admin]
+      operationId: documents.createDocument
+      summary: Создать документ и версию v1 (только admin)
+      description: |
+        Возвращает 202: документ создаётся в статусе `pending`, индексация идёт
+        асинхронно (событие `documents.version.created.v1`). Дубликат по `sha256` → 409.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateDocumentRequest" }
+      responses:
+        "202":
+          description: Принято в обработку
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AcceptedDocument" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+
+  /v1/documents/{documentId}:
+    parameters:
+      - $ref: "#/components/parameters/DocumentId"
+    get:
+      tags: [wiki]
+      operationId: documents.getDocument
+      responses:
+        "200":
+          description: Документ
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Document" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+    patch:
+      tags: [admin]
+      operationId: documents.updateDocumentMetadata
+      summary: Изменить метаданные (требует If-Match)
+      description: |
+        Смена `space_id` или `acl` публикует `documents.metadata.updated.v1`;
+        retrieval обязан переиндексировать ACL-поля чанков.
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateDocumentRequest" }
+      responses:
+        "200":
+          description: Обновлено
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Document" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "412": { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [admin]
+      operationId: documents.deleteDocument
+      summary: Мягкое удаление с каскадом через событие
+      responses:
+        "202":
+          description: Удаление принято
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeleteAccepted" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /v1/documents/{documentId}/content:
+    parameters:
+      - $ref: "#/components/parameters/DocumentId"
+    get:
+      tags: [wiki]
+      operationId: documents.getDocumentContent
+      summary: Отрендеренный markdown + оглавление + якоря чанков
+      parameters:
+        - name: version
+          in: query
+          description: Номер версии; по умолчанию текущая
+          schema: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: Контент wiki-страницы
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DocumentContent" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "410": { $ref: "#/components/responses/Problem" }
+
+  /v1/documents/{documentId}/versions:
+    parameters:
+      - $ref: "#/components/parameters/DocumentId"
+    get:
+      tags: [wiki]
+      operationId: documents.listVersions
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Версии документа
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VersionPage" }
+    post:
+      tags: [admin]
+      operationId: documents.createVersion
+      summary: Новая версия документа (только admin)
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [upload_id]
+              properties:
+                upload_id: { type: string }
+                change_summary: { type: string, maxLength: 1000 }
+      responses:
+        "202":
+          description: Версия принята в обработку
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AcceptedVersion" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+
+  /v1/documents/{documentId}/versions/{versionNo}:
+    parameters:
+      - $ref: "#/components/parameters/DocumentId"
+      - name: versionNo
+        in: path
+        required: true
+        schema: { type: integer, minimum: 1 }
+    get:
+      tags: [wiki]
+      operationId: documents.getVersion
+      responses:
+        "200":
+          description: Метаданные версии
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DocumentVersion" }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /v1/documents/{documentId}/status:
+    parameters:
+      - $ref: "#/components/parameters/DocumentId"
+    get:
+      tags: [admin]
+      operationId: documents.getDocumentStatus
+      summary: Проекция статуса обработки (read-model из событий ingest)
+      responses:
+        "200":
+          description: Статус
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProcessingStatus" }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /v1/documents/{documentId}/related:
+    parameters:
+      - $ref: "#/components/parameters/DocumentId"
+    get:
+      tags: [wiki]
+      operationId: documents.getRelated
+      summary: Похожие документы (общие теги, ссылки, пространство; кэш 10 мин)
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Связанные документы
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DocumentRefList" }
+
+  /v1/documents/{documentId}/backlinks:
+    parameters:
+      - $ref: "#/components/parameters/DocumentId"
+    get:
+      tags: [wiki]
+      operationId: documents.getBacklinks
+      summary: Обратные ссылки (кто ссылается на документ)
+      responses:
+        "200":
+          description: Ссылки
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DocumentRefList" }
+
+  /v1/documents:batchResolve:
+    post:
+      tags: [wiki]
+      operationId: documents.batchResolve
+      summary: Пакетное разрешение id → заголовок/слаг (для цитат чата, кэш 5 мин)
+      description: |
+        Не возвращает документы вне ACL-скоупа act-токена: на недоступные id
+        элемент получает `accessible: false`, без раскрытия названия.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [document_ids]
+              properties:
+                document_ids:
+                  type: array
+                  maxItems: 100
+                  items: { type: string }
+      responses:
+        "200":
+          description: Результат разрешения
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/DocumentRef" }
+
+  /v1/spaces:
+    get:
+      tags: [wiki]
+      operationId: documents.listSpaces
+      summary: Доступные пространства (ACL-фильтр)
+      responses:
+        "200":
+          description: Пространства
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Space" }
+
+components:
+  securitySchemes:
+    actToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Act-токен, выпущенный access-service (TTL 60 с, aud=documents)
+
+  parameters:
+    DocumentId:
+      name: documentId
+      in: path
+      required: true
+      schema: { type: string }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, format: uuid }
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      schema: { type: string }
+    Cursor:
+      name: cursor
+      in: query
+      schema: { type: string }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+
+  responses:
+    Problem:
+      description: Ошибка в формате RFC 7807
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer, minimum: 400, maximum: 599 }
+        code: { type: string, pattern: "^[A-Z][A-Z0-9_]{2,63}$" }
+        detail: { type: string }
+        trace_id: { type: string }
+        errors:
+          type: array
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field: { type: string }
+              message: { type: string }
+              code: { type: string }
+
+    DocumentStatus:
+      type: string
+      enum: [pending, parsing, chunking, embedding, ready, failed, archived, deleted]
+
+    UploadTicket:
+      type: object
+      required: [upload_id, presigned_url, method, expires_at, max_size]
+      properties:
+        upload_id: { type: string }
+        presigned_url: { type: string, format: uri }
+        method: { type: string, enum: [PUT] }
+        headers: { type: object, additionalProperties: { type: string } }
+        expires_at: { type: string, format: date-time }
+        max_size: { type: integer }
+
+    CreateDocumentRequest:
+      type: object
+      required: [upload_id, space_id, title, doc_type]
+      properties:
+        upload_id: { type: string }
+        space_id: { type: string }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        doc_type:
+          type: string
+          enum: [policy, instruction, regulation, report, other]
+        tags:
+          type: array
+          maxItems: 20
+          items: { type: string, maxLength: 50 }
+        acl:
+          type: array
+          description: Роли/группы, которым доступен документ (помимо пространства)
+          items: { type: string }
+        language:
+          type: string
+          pattern: "^[a-z]{2}(-[A-Z]{2})?$"
+        change_summary: { type: string, maxLength: 1000 }
+
+    UpdateDocumentRequest:
+      type: object
+      minProperties: 1
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        space_id: { type: string }
+        doc_type:
+          type: string
+          enum: [policy, instruction, regulation, report, other]
+        tags:
+          type: array
+          maxItems: 20
+          items: { type: string, maxLength: 50 }
+        acl:
+          type: array
+          items: { type: string }
+
+    Document:
+      type: object
+      required: [id, space_id, slug, title, doc_type, status, current_version, created_at, updated_at]
+      properties:
+        id: { type: string, example: 01J9F3K8Y6Q2N7V4M1X0T5B8ZC }
+        space_id: { type: string, example: hr }
+        slug: { type: string, example: polozhenie-ob-otpuskah }
+        title: { type: string }
+        doc_type: { type: string, enum: [policy, instruction, regulation, report, other] }
+        status: { $ref: "#/components/schemas/DocumentStatus" }
+        current_version: { type: integer, minimum: 1 }
+        tags:
+          type: array
+          items: { type: string }
+        acl:
+          type: array
+          items: { type: string }
+        language: { type: string }
+        page_count: { type: integer }
+        chunk_count: { type: integer }
+        source:
+          type: object
+          properties:
+            mime: { type: string }
+            size: { type: integer }
+            sha256: { type: string }
+            original_name: { type: string }
+        created_by: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        published_at: { type: string, format: date-time }
+
+    DocumentVersion:
+      type: object
+      required: [id, document_id, version_no, sha256, status, is_current, created_at]
+      properties:
+        id: { type: string }
+        document_id: { type: string }
+        version_no: { type: integer, minimum: 1 }
+        sha256: { type: string }
+        mime: { type: string }
+        size: { type: integer }
+        page_count: { type: integer }
+        status: { $ref: "#/components/schemas/DocumentStatus" }
+        is_current: { type: boolean }
+        change_summary: { type: string }
+        created_by: { type: string }
+        created_at: { type: string, format: date-time }
+
+    TocNode:
+      type: object
+      required: [title, level, anchor]
+      properties:
+        title: { type: string }
+        level: { type: integer, minimum: 1, maximum: 6 }
+        anchor: { type: string, example: "#chunk-01J9" }
+        children:
+          type: array
+          items: { $ref: "#/components/schemas/TocNode" }
+
+    ChunkAnchor:
+      type: object
+      required: [chunk_id, heading_path, anchor]
+      properties:
+        chunk_id: { type: string }
+        heading_path: { type: string, example: "Положение об отпусках > 4. Отпуск без сохранения ЗП" }
+        anchor: { type: string }
+        page_from: { type: integer }
+        page_to: { type: integer }
+        char_start: { type: integer }
+        char_end: { type: integer }
+
+    DocumentContent:
+      type: object
+      required: [document_id, version_no, title, markdown, toc, chunks, etag]
+      properties:
+        document_id: { type: string }
+        version_no: { type: integer }
+        title: { type: string }
+        markdown: { type: string }
+        toc:
+          type: array
+          items: { $ref: "#/components/schemas/TocNode" }
+        chunks:
+          type: array
+          items: { $ref: "#/components/schemas/ChunkAnchor" }
+        etag: { type: string }
+
+    DocumentRef:
+      type: object
+      required: [document_id, accessible]
+      properties:
+        document_id: { type: string }
+        accessible: { type: boolean }
+        title: { type: string }
+        slug: { type: string }
+        space_id: { type: string }
+        status: { $ref: "#/components/schemas/DocumentStatus" }
+        version_no: { type: integer }
+        score: { type: number, format: float }
+
+    DocumentRefList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/DocumentRef" }
+
+    DocumentPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Document" }
+        next_cursor: { type: string }
+
+    VersionPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/DocumentVersion" }
+        next_cursor: { type: string }
+
+    ProcessingStatus:
+      type: object
+      required: [document_id, status]
+      properties:
+        document_id: { type: string }
+        status: { $ref: "#/components/schemas/DocumentStatus" }
+        stage:
+          type: string
+          enum: [queued, parsing, chunking, embedding, indexing, swapping, done, failed]
+        progress: { type: integer, minimum: 0, maximum: 100 }
+        job_id: { type: string }
+        error: { type: string }
+        updated_at: { type: string, format: date-time }
+
+    Space:
+      type: object
+      required: [id, slug, title]
+      properties:
+        id: { type: string }
+        slug: { type: string }
+        title: { type: string }
+        description: { type: string }
+        doc_count: { type: integer }
+
+    AcceptedDocument:
+      type: object
+      required: [document_id, version_id, status]
+      properties:
+        document_id: { type: string }
+        version_id: { type: string }
+        status: { $ref: "#/components/schemas/DocumentStatus" }
+        location: { type: string, example: "/v1/documents/01J9" }
+
+    AcceptedVersion:
+      type: object
+      required: [document_id, version_id, version_no, status]
+      properties:
+        document_id: { type: string }
+        version_id: { type: string }
+        version_no: { type: integer }
+        status: { $ref: "#/components/schemas/DocumentStatus" }
+
+    DeleteAccepted:
+      type: object
+      required: [document_id, status]
+      properties:
+        document_id: { type: string }
+        status: { $ref: "#/components/schemas/DocumentStatus" }
+        purge_at: { type: string, format: date-time }

@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.internal/schemas/ingest.failed.v1.json",
+  "title": "ingest.failed.v1",
+  "description": "Обработка не удалась после всех ретраев. Documents переводит документ в status=failed; видимость — только у admin. Повтор возможен через :retry.",
+  "type": "object",
+  "required": ["job_id", "document_id", "version_id", "stage", "error", "attempts", "occurred_at"],
+  "properties": {
+    "job_id": { "type": "string", "minLength": 1 },
+    "document_id": { "type": "string", "minLength": 1 },
+    "version_id": { "type": "string", "minLength": 1 },
+    "version_no": { "type": "integer", "minimum": 1 },
+    "stage": {
+      "type": "string",
+      "enum": ["fetch", "parse", "chunk", "embed", "write_index", "swap", "publish"]
+    },
+    "error": {
+      "type": "object",
+      "required": ["code", "message"],
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": [
+            "PARSE_FAILED",
+            "UNSUPPORTED_MIME",
+            "EMPTY_DOCUMENT",
+            "EMBEDDING_UNAVAILABLE",
+            "INDEX_WRITE_FAILED",
+            "SWAP_FAILED",
+            "TIMEOUT",
+            "QUOTA_EXCEEDED"
+          ]
+        },
+        "message": { "type": "string", "maxLength": 2000 },
+        "retryable": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
+    "attempts": { "type": "integer", "minimum": 1 },
+    "partial": {
+      "type": "boolean",
+      "description": "true, если часть чанков успела записаться в staging (не видна пользователям)"
+    },
+    "actor": {
+      "type": "object",
+      "required": ["type", "id"],
+      "properties": {
+        "type": { "type": "string", "enum": ["user", "service", "system"] },
+        "id": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "correlation_id": { "type": "string" }
+  },
+  "additionalProperties": false
+}

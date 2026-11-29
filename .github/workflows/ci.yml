@@ -1,0 +1,49 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  contracts:
+    name: Контракты
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Валидация структуры и ссылок
+        run: python tools/validate_contracts.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Spectral lint (если конфиг добавлен)
+        run: |
+          if [ -f .spectral.yaml ]; then
+            npx --yes @stoplight/spectral-cli lint "contracts/openapi/*.yaml"
+          else
+            echo "нет .spectral.yaml — пропуск"
+          fi
+      - name: AsyncAPI validate
+        run: npx --yes @asyncapi/cli validate contracts/asyncapi.yaml
+
+  services:
+    name: Сервисы
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Lint и тесты по каждому сервису
+        run: |
+          set -e
+          for dir in services/*/; do
+            [ -f "${dir}pyproject.toml" ] || continue
+            echo "=== ${dir}"
+            python -m pip install --quiet --upgrade pip
+            python -m pip install --quiet -e "${dir}[dev]"
+            (cd "${dir}" && ruff check app tests && pytest -q)
+          done

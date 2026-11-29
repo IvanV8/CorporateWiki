@@ -1,0 +1,39 @@
+event: meta
+data: {"message_id":"01J9F5B1M2N3P4Q5R6S7T8U9VW","session_id":"01J9F5A0A1B2C3D4E5F6G7H8JK","request_id":"4bf92f3577b34da6a3ce929d0e0e4736"}
+
+event: retrieval
+data: {"hits":6,"total_candidates":78,"degraded":false,"timings_ms":{"embed":41,"vector":88,"lexical":23,"rerank":132,"total":288}}
+
+event: delta
+data: {"text":"По общему правилу"}
+
+event: delta
+data: {"text":" отпуск без сохранения заработной платы"}
+
+event: delta
+data: {"text":" предоставляется на срок до 14 календарных дней"}
+
+event: citation
+data: {"index":1,"document_id":"01J9F3K8Y6Q2N7V4M1X0T5B8ZC","version_id":"01J9F3K8Y6Q2N7V4M1X0T5B8ZD","title":"Положение об отпусках","slug":"polozhenie-ob-otpuskah","space_id":"hr","anchor":"#chunk-01J9F4A2","heading_path":"4. Отпуск без сохранения заработной платы","page_from":4,"page_to":4,"score_rerank":0.9211}
+
+event: delta
+data: {"text":" [1]."}
+
+event: usage
+data: {"prompt_tokens":1840,"completion_tokens":38}
+
+event: done
+data: {"message_id":"01J9F5B1M2N3P4Q5R6S7T8U9VW","finish_reason":"stop","citations_count":1,"latency_ms":4210,"ttft_ms":1180}
+
+# ---------------------------------------------------------------------------
+# Сценарий «нет ответа в библиотеке» (контекст не найден или ниже порога):
+#
+# event: retrieval
+# data: {"hits":0,"total_candidates":3,"degraded":false}
+#
+# event: no_answer
+# data: {"reason":"no_relevant_context","suggestions":[
+#   {"document_id":"01J9F3K8Y6Q2N7V4M1X0T5B8ZC","title":"Положение об отпусках","slug":"polozhenie-ob-otpuskah"}]}
+#
+# Никакой генерации в этом случае не происходит: ответ без источников запрещён.
+# ---------------------------------------------------------------------------
