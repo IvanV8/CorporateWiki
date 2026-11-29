@@ -25,17 +25,31 @@
 
 ## Проверь перед отчётом (обязательно)
 
-```bash
-cd services/pilot
-pip install -e ".[dev]"
-pytest -q                                    # свои тесты
-uvicorn app.main:app --port 8095 &           # запустить сервис
-cd ../.. && BASE_URL=http://localhost:8095 pytest tests/acceptance -m pilot -v
-python scripts/check_contract_surface.py pilot --base-url http://localhost:8095
+Окружение уже готово: venv `.venv` с зависимостями, инфраструктура в Docker, S3-мок на :9000.
+Работай интерпретатором из venv — `pytest` в системном Python нет.
+
+Из каталога `services/pilot` (Windows PowerShell):
+
+```powershell
+$py = "..\..\.venv\Scripts\python.exe"
+
+& $py -m pip install -e . --no-deps --keyring-provider disabled --no-input
+& $py -m pytest -q                                  # свои unit-тесты
+
+# сервис в фоне для приёмочных тестов
+$proc = Start-Process -FilePath $py -ArgumentList "-m","uvicorn","app.main:app","--port","8095" -PassThru
+Start-Sleep -Seconds 5
+try {
+    $env:BASE_URL = "http://localhost:8095"
+    & $py -m pytest ..\..\tests\acceptance -m pilot -v
+    & $py ..\..\scripts\check_contract_surface.py pilot --base-url http://localhost:8095
+} finally {
+    Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+}
 ```
 
 Все 11 приёмочных тестов должны быть зелёными, surface-проверка — без расхождений.
-Если зависимости не ставятся или порт занят — остановись и опиши блокер, не изобретай обход.
+Если что-то не запускается — опиши точную команду и ошибку, не изобретай обход.
 
 ## Нельзя
 

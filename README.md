@@ -71,6 +71,8 @@ cd services/documents && .venv\Scripts\python -m uvicorn app.main:app --port 808
 
 - [x] ТЗ, архитектура, контракты, схемы событий
 - [x] Пакет запуска: правила, брифы, скелет, compose, мок моделей, CI
+- [x] Окружение: venv, Docker, postgres+pgvector, redis, nats, S3-мок
+- [x] Пилот Codex ↔ DeepSeek: 11/11 приёмочных ([результат](docs/PILOT-RESULT.md))
 - [ ] Волна 1
 - [ ] Волна 2
 - [ ] Волна 3

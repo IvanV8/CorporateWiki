@@ -43,7 +43,7 @@ tools/validate_contracts.py   # проверка контрактов в CI
 | Docker daemon | 29.9.3, работает | готово |
 | Образы | postgres+pgvector, redis, nats — pulled; **minio недоступен** (`pull access denied`), quay.io — 401 | заменён на moto-S3 (`deploy/docker-compose.yml`, сервис `s3`) |
 | Инфраструктура | postgres (6 БД + pgvector), redis, nats — healthy | готово |
-| **Codex CLI** | 0.166.0, `gpt-6.1-sol`, отвечает | работает; запускать из обычного терминала |
+| **Codex CLI** | 0.166.0, `gpt-6.1-sol`; код пишет корректно, но **в своей песочнице не может запускать `pip`, `ruff`, `pytest`** (DLL/ssl/registry) | писать код — да, проверка — всегда на стороне DeepSeek (см. `PILOT-RESULT.md`) |
 | PowerShell | только 5.1 (`pwsh` нет) | `.ps1` с кириллицей — UTF-8 **с BOM** |
 | Git | `.git` отсутствует | `git init` до worktree волны 1 |
 
@@ -169,12 +169,10 @@ flowchart LR
 
 ## 10. Что делать прямо сейчас
 
-1. **Пилот (канарейка) — 30–60 минут.** Codex реализует `pilot` по
-   [`briefs/10-pilot.md`](briefs/10-pilot.md), DeepSeek проверяет:
-   `powershell -File scripts/verify_pilot.ps1`. Это проверка процесса, а не продукта:
-   если Codex не проходит контракт или не может запустить тесты — узнаём это на дешёвой
-   задаче, а не на `access`.
-2. Починить окружение: `python scripts/preflight.py` (Docker daemon, pip).
-3. `git init` + первый коммит — без этого не сделать worktree для параллельной волны 1.
-4. Запустить волну 1: три агента по брифам 01–03 в отдельных worktree.
-5. По завершении — G1, разбор отклонений, мерж, затем волна 2.
+1. ~~Пилот~~ — **пройден**: 11/11 приёмочных, surface OK, `ruff` чистый после одного фикс-раунда.
+   Выводы и замечания — [`PILOT-RESULT.md`](PILOT-RESULT.md).
+2. ~~Окружение~~ — готово: venv, Docker, postgres+pgvector, redis, nats, S3-мок, models-mock.
+3. ~~Git~~ — `git init` и первый коммит сделаны, worktree доступны.
+4. **Следующий шаг — волна 1:** три агента Codex по брифам 01–03 в отдельных worktree.
+   В промтах: не требовать запуска тестов, не просить `pip install`, указывать `.venv`.
+5. G1: `access` + `documents` + `models` в compose, приёмка DeepSeek, мерж, затем волна 2.

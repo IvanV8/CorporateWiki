@@ -43,6 +43,15 @@
 - Тесты: pytest, pytest-asyncio, httpx.AsyncClient, testcontainers (если доступны) или
   docker-compose-фикстуры
 
+## 3.1 Окружение
+
+- Зависимости — в `.venv`: `.venv\Scripts\python.exe` (Windows) или `.venv/bin/python`.
+- **Windows:** `pip install` без `--keyring-provider disabled` зависает — флаг обязателен.
+- Проверка готовности: `.venv\Scripts\python scripts/preflight.py`.
+- Инфраструктура: `docker compose -f deploy/docker-compose.yml up -d`
+  (postgres+pgvector, redis, nats, `s3` — moto вместо MinIO, `models-mock`).
+- Тесты запускай интерпретатором из `.venv`, иначе `pytest` не найдётся.
+
 ## 4. Структура сервиса
 
 ```
