@@ -1,0 +1,18 @@
+# Нормализация окончаний строк: репозиторий кроссплатформенный (Windows + CI на Linux).
+* text=auto
+
+*.py text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.sql text eol=lf
+Dockerfile text eol=lf
+Makefile text eol=lf
+
+# PowerShell-скрипты удобнее в CRLF на Windows.
+*.ps1 text eol=crlf
+
+*.png binary
+*.jpg binary
+*.pdf binary
