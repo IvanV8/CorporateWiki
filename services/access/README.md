@@ -1,0 +1,157 @@
+# Access service
+
+Пользователи, роли, эффективный scope, решения авторизации и Ed25519 act-токены.
+Сервис обращается только к своей PostgreSQL БД `access`, локальным Redis и NATS.
+Пароли пользователей не хранятся. Публичный контракт не изменён.
+
+## Запуск
+
+Из корня репозитория установите сервис в существующую `.venv`:
+
+```powershell
+.venv\Scripts\python.exe -m pip install --keyring-provider disabled -e "services/access[dev]"
+$env:ENV = "dev"
+$env:DATABASE_URL = "postgresql+asyncpg://consultant:consultant@localhost:5432/access"
+$env:AUTH_DEV_MODE = "true"
+$env:SCOPE_CACHE_BACKEND = "memory"
+.venv\Scripts\python.exe -m alembic -c services/access/alembic.ini upgrade head
+```
+
+Затем из `services/access` запустите `..\..\.venv\Scripts\python.exe -m app.server`.
+Порт — 8081. Повторный `alembic upgrade head` ничего не меняет. Миграция создаёт
+таблицы внутри существующей пустой БД `access`; саму БД создаёт инфраструктура.
+Контейнер: `docker build -t consultant-access services/access`.
+Миграцию нужно выполнить отдельным шагом перед запуском контейнера.
+`deploy/**` в этой ветке не меняется; блок compose добавляет лид.
+
+## Переменные окружения
+
+| Переменная | Назначение |
+|---|---|
+| `ENV` | `dev` по умолчанию; любое другое значение скрывает dev-seed |
+| `DATABASE_URL` | asyncpg URL строго БД `access`; вне dev обязателен |
+| `AUTH_DEV_MODE` | По умолчанию `false`; разрешает `X-Dev-User: id:roles:spaces` |
+| `ACT_KEYS` | JSON `{kid: public_pem}` с публичными ключами Ed25519 |
+| `ACT_PRIVATE_KEYS` | JSON `{kid: private_pem}`; ключи только из env |
+| `ACT_SIGNING_KID` | Ключ для новых подписей; должен присутствовать в обеих картах |
+| `ACT_AUDIENCE` | Только `consultant-internal` |
+| `REDIS_URL` | По умолчанию dev URL `redis://localhost:6379/0` |
+| `SCOPE_CACHE_BACKEND` | `redis` по умолчанию, `memory` разрешён только в dev |
+| `NATS_URL` | По умолчанию dev URL `nats://localhost:4222` |
+| `RELAY_ENABLED` | По умолчанию `true`; включает relay и consumer |
+| `RELAY_INTERVAL_SECONDS` | Интервал relay, по умолчанию 1 с |
+| `GATEWAY_IDENTITIES` | JSON SAN DNS/URI имён gateway, по умолчанию `["gateway"]` |
+| `TLS_CERT_FILE`, `TLS_KEY_FILE`, `TLS_CA_FILE` | Файлы TLS; вне dev обязательны все три |
+| `HEALTHCHECK_HOST` | Имя в сертификате сервера, по умолчанию `localhost` |
+| `HEALTHCHECK_CERT_FILE`, `HEALTHCHECK_KEY_FILE` | Клиентский сертификат healthcheck; fallback на серверный, если тот допускает clientAuth |
+| `LOG_LEVEL` | По умолчанию `INFO` |
+
+PEM в JSON задаётся с экранированными переводами строк `\n`. Секреты и `.env`
+не добавляются в Git. Dev URL с учётными данными предназначен только для dev.
+В production явно задайте локальные адреса инфраструктуры.
+Приватные PEM никогда не записываются в БД; `signing_keys.private_pem` остаётся NULL.
+При первом выпуске регистрируется публичная метаинформация выбранного ключа.
+Если запись ключа уже существует с `active=false`, выпуск отклоняется с 503.
+
+При ротации добавьте новую пару в env, сохраните старый публичный ключ в `ACT_KEYS`,
+переключите `ACT_SIGNING_KID`. Все экземпляры должны использовать согласованную
+конфигурацию; старый публичный ключ можно убрать после истечения старых токенов.
+Автоматическая генерация секретного ключа отсутствует.
+
+`app.server` проверяет клиентские сертификаты через доверенный CA и передаёт SAN
+непосредственно в ASGI scope. Только SAN из `GATEWAY_IDENTITIES` разрешает выпуск
+токена. HTTP-заголовки с именем клиента не используются как доказательство mTLS.
+Обычный запуск через `uvicorn app.main:app` не передаёт TLS identity и не подходит
+для production выпуска токенов. В dev выпуск разрешён с dev-идентичностью admin,
+которая дополнительно проверяется в БД. mTLS во внешнем gateway не заменяет mTLS
+соединение до access.
+
+## Три примера curl (dev)
+
+Ключи должны быть настроены заранее. Следующие команды выполняются по порядку:
+
+```bash
+curl -i http://localhost:8081/internal/dev/users -H 'Content-Type: application/json' \
+  -d '{"id":"admin-1","email":"admin@example.test","display_name":"Admin","roles":["admin"],"spaces":["hr"]}'
+```
+
+```bash
+curl -i http://localhost:8081/v1/tokens:act -H 'Content-Type: application/json' \
+  -H 'X-Dev-User: admin-1:admin:hr' \
+  -d '{"subject":"admin-1","session_id":"session-1","aud":"consultant-internal","ttl_seconds":60}'
+```
+
+```bash
+curl -i http://localhost:8081/v1/spaces -H 'Content-Type: application/json' \
+  -H 'X-Dev-User: admin-1:admin:hr' -H 'Idempotency-Key: create-finance-1' \
+  -d '{"slug":"finance","title":"Finance","acl_policy":"space_members"}'
+```
+
+Для обычных запросов можно передавать полученный JWT в `X-Act-Token` либо
+`Authorization: Bearer ...`. В production выпуск требует сертификат gateway,
+например параметры curl `--cacert ... --cert ... --key ...` вместо dev-заголовка.
+Dev-seed возвращает 201 при первом запросе и 200 при повторном id; изменение
+ролей/членства при повторном запросе обновляет политику, точный повтор её не меняет.
+Вне `ENV=dev` маршрут всегда возвращает RFC 7807 404.
+
+## Семантика и наблюдаемость
+
+Список пространств пересекает scope подписанного токена с актуальным scope БД
+в SQL. Эффективный scope — членство плюс `all_employees`. Глобальный admin не
+получает чужие пространства автоматически; при создании пространства становится
+его участником. Просмотр и изменение членства требуют глобального admin и
+пространства в scope. Пространственные роли не дают глобальных прав и не
+расширяют права на другое пространство в `/v1/authorize`.
+Запрос authorize для другого пользователя требует глобального admin.
+
+`Idempotency-Key` поддерживается при создании пространства: повтор возвращает
+сохранённый 201, другое тело с тем же ключом — 409. Если заголовок отсутствует,
+естественным ключом служит уникальный slug. Выпуск JWT не создаёт доменную сущность;
+каждый выпуск получает новый `jti`. PUT членства и dev-seed идемпотентны по своим id.
+
+Изменение членства, увеличение `policy_state.version` и запись CloudEvent в outbox
+коммитятся вместе до отправки HTTP успеха. Точный повтор PUT не создаёт события.
+Ключ кэша `scope:{sub}:{version}`, TTL 60 с; БД проверяется и при попадании в кэш.
+Ошибки Redis превращаются в чтение из БД. Отказ БД возвращает 503.
+
+Relay использует JetStream PubAck и стабильный `Nats-Msg-Id`, повторяет публикацию
+до пяти раз с backoff. После пятой ошибки переносит запись в `dead_letters`,
+оставляет `published_at` пустым и исключает запись из последующих попыток.
+Stream `ACCESS_EVENTS` создаётся relay с subject `access.policy.changed.v1`.
+Stream для `documents.deleted.v1` создаётся владельцем документов/инфраструктурой.
+Consumer выполняет transactional `INSERT ON CONFLICT DO NOTHING` по CloudEvent id
+и подтверждает сообщение после commit; ошибки также идут в DLQ после пяти доставок.
+В текущей схеме нет ссылок ACL на отдельные документы, поэтому document-deletion
+после дедупликации не требует доменных изменений.
+
+`GET /healthz` проверяет процесс, `/readyz` проверяет БД и строку policy state.
+`GET /metrics` публикует HTTP counters/histograms, успешные публикации и DLQ.
+JSON-логи содержат `trace_id`; ответ содержит `X-Trace-Id`. Ошибки имеют
+`application/problem+json` и стабильные `code`. У `Problem.code` в OpenAPI нет enum.
+`/docs`, `/redoc`, `/openapi.json` и неописанный `GET /v1/spaces/{id}` отключены/отсутствуют.
+Разрешённые дополнения к контракту — только `/metrics` и dev-seed.
+
+## Проверка лидом
+
+В этой песочнице сервис, Python и pytest не запускались по заданию.
+Подготовленные команды (из `services/access`):
+
+```powershell
+..\..\.venv\Scripts\python.exe -m pytest tests/test_policy.py tests/test_tokens.py tests/test_api.py tests/test_cache.py tests/test_inventory.py -q
+$env:ACCESS_TEST_DATABASE_URL = "postgresql+asyncpg://consultant:consultant@localhost:5432/access"
+..\..\.venv\Scripts\python.exe -m pytest tests -q --cov=app.domain --cov-report=term-missing --cov-fail-under=70
+```
+
+DB-тесты требуют PostgreSQL и явный `ACCESS_TEST_DATABASE_URL`; без него пропускаются.
+Каждый тест создаёт отдельную временную схему внутри БД `access`, применяет Alembic
+на пустую схему дважды и удаляет только свою схему после теста.
+Для схемной проверки OpenAPI `test_contract.py` использует PyYAML/jsonschema из
+приёмочного окружения лида; при их отсутствии эти проверки пропускаются.
+Они не добавлены в зависимости сервиса сверх согласованного стека.
+
+Подготовлены 21 ячейка unit-матрицы и 21 API-кейс матрицы, ACL, JWT/ротация,
+ошибки 401/403/404/422, отключённый dev bypass, dev-seed вне dev,
+идемпотентность, атомарный rollback, инвалидация кэша, повторная доставка,
+relay/DLQ и проверки ответов по исходному OpenAPI.
+Реальный запуск Docker, интеграция с NATS/TLS и порог покрытия требуют проверки
+лидом. Контракты, общие документы, другие сервисы и deploy не изменены.
