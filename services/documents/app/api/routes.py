@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
@@ -338,10 +339,16 @@ async def list_spaces(user: User, db: DB):
     include_in_schema=False,
 )
 async def put_content(
-    document_id: DocumentId, version_no: VersionNo, body: ParsedContent, user: User, db: DB
+    request: Request, document_id: DocumentId, version_no: VersionNo, body: ParsedContent, user: User, db: DB
 ):
     if not user.service or user.id != "ingest":
         raise Problem(403, "INGEST_SERVICE_REQUIRED")
+    if request.app.state.settings.auth_dev_mode and request.headers.get("X-Dev-Service") is not None:
+        # Scope dev ingest to this document only; retain the normal SQL visibility checks.
+        space_id = await db.scalar(
+            select(Document.space_id).where(Document.id == document_id).with_for_update()
+        )
+        user = replace(user, spaces=(space_id,) if space_id is not None else ())
     document = await get_scoped_document(db, user, document_id, lock=True)
     version = await service.selected_version(db, document, version_no)
     service.validate_anchors(body)

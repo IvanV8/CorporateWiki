@@ -21,6 +21,12 @@ class Principal:
 
 async def authenticate(request: Request) -> Principal:
     settings = request.app.state.settings
+    dev_service = request.headers.get("X-Dev-Service")
+    if settings.auth_dev_mode and dev_service is not None:
+        subject = dev_service.strip()
+        if not subject:
+            raise Problem(401, "INVALID_TOKEN")
+        return Principal(subject, roles=(), spaces=(), service=True)
     dev = request.headers.get("X-Dev-User")
     if settings.auth_dev_mode and dev and not request.url.path.startswith("/internal/"):
         try:
