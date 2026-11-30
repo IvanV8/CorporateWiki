@@ -141,9 +141,15 @@ async def upsert(session, name, body, spaces, models, headers):
             raise Problem(422, "CHUNK_SPACE_MISMATCH")
     # Check all IDs before issuing model calls; the mutation lock prevents a race.
     owners = (await execute(session, """
-        SELECT id,namespace_id FROM chunks WHERE id=ANY(CAST(:ids AS text[]))
+        SELECT id,namespace_id,document_id,version_id FROM chunks
+        WHERE id=ANY(CAST(:ids AS text[]))
     """, {"ids": list(chunks)})).mappings()
-    if any(row["namespace_id"] != ns["id"] for row in owners):
+    if any(
+        row["namespace_id"] != ns["id"]
+        and (row["document_id"] != chunks[row["id"]].document_id
+             or row["version_id"] != chunks[row["id"]].version_id)
+        for row in owners
+    ):
         raise Problem(422, "CHUNK_NAMESPACE_MISMATCH")
     missing = [chunk for chunk in chunks.values() if chunk.embedding is None]
     generated = {}
@@ -175,6 +181,7 @@ async def upsert(session, name, body, spaces, models, headers):
                 :id,:ns,:document_id,:version_id,:space_id,:acl,:ordinal,:heading_path,
                 :text,:token_count,:anchor,:page_from,:page_to,:char_start,:char_end,:content_hash,:deleted
             ) ON CONFLICT (id) DO UPDATE SET
+                namespace_id=EXCLUDED.namespace_id,
                 document_id=EXCLUDED.document_id, version_id=EXCLUDED.version_id,
                 space_id=EXCLUDED.space_id, acl=EXCLUDED.acl, ordinal=EXCLUDED.ordinal,
                 heading_path=EXCLUDED.heading_path, text=EXCLUDED.text,
@@ -183,6 +190,8 @@ async def upsert(session, name, body, spaces, models, headers):
                 char_start=EXCLUDED.char_start, char_end=EXCLUDED.char_end,
                 content_hash=EXCLUDED.content_hash, is_deleted=EXCLUDED.is_deleted, updated_at=now()
             WHERE chunks.namespace_id=EXCLUDED.namespace_id
+               OR (chunks.document_id=EXCLUDED.document_id
+                   AND chunks.version_id=EXCLUDED.version_id)
         """, values)
         vector = chunk.embedding if chunk.embedding is not None else generated[chunk.chunk_id]
         if not any(vector):
