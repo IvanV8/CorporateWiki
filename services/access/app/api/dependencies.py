@@ -48,6 +48,10 @@ async def gateway(request: Request, repo: Annotated[Repository, Depends(reposito
     if tls.get("client_cert_name") in request.app.state.settings.gateway_identities:
         return
     settings = request.app.state.settings
+    if settings.auth_dev_mode:
+        dev_gateway = request.headers.get("X-Dev-Gateway")
+        if dev_gateway and dev_gateway in settings.gateway_identities:
+            return
     if settings.env == "dev" and settings.auth_dev_mode:
         await repo.require_admin(actor(request))
         return

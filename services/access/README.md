@@ -30,7 +30,7 @@ $env:SCOPE_CACHE_BACKEND = "memory"
 |---|---|
 | `ENV` | `dev` по умолчанию; любое другое значение скрывает dev-seed |
 | `DATABASE_URL` | asyncpg URL строго БД `access`; вне dev обязателен |
-| `AUTH_DEV_MODE` | По умолчанию `false`; разрешает `X-Dev-User: id:roles:spaces` |
+| `AUTH_DEV_MODE` | По умолчанию `false`; разрешает `X-Dev-User: id:roles:spaces` и `X-Dev-Gateway: name` |
 | `ACT_KEYS` | JSON `{kid: public_pem}` с публичными ключами Ed25519 |
 | `ACT_PRIVATE_KEYS` | JSON `{kid: private_pem}`; ключи только из env |
 | `ACT_SIGNING_KID` | Ключ для новых подписей; должен присутствовать в обеих картах |
@@ -66,6 +66,14 @@ PEM в JSON задаётся с экранированными перевода�
 которая дополнительно проверяется в БД. mTLS во внешнем gateway не заменяет mTLS
 соединение до access.
 
+Только для dev при `AUTH_DEV_MODE=true` можно передать `X-Dev-Gateway: gateway`
+в `POST /v1/tokens:act` вместо mTLS. Имя должно входить в `GATEWAY_IDENTITIES`;
+заголовок считается доверенной сервисной идентичностью и не требует dev-admin.
+При `AUTH_DEV_MODE=false` заголовок полностью игнорируется и не даёт доступа
+ни к одному эндпоинту. Без заголовка действуют прежние проверки.
+Пользователь из `subject` должен существовать: неизвестный `subject` возвращает 404.
+В dev пользователя предварительно создаёт `/internal/dev/users`.
+
 ## Три примера curl (dev)
 
 Ключи должны быть настроены заранее. Следующие команды выполняются по порядку:
@@ -77,7 +85,7 @@ curl -i http://localhost:8081/internal/dev/users -H 'Content-Type: application/j
 
 ```bash
 curl -i http://localhost:8081/v1/tokens:act -H 'Content-Type: application/json' \
-  -H 'X-Dev-User: admin-1:admin:hr' \
+  -H 'X-Dev-Gateway: gateway' \
   -d '{"subject":"admin-1","session_id":"session-1","aud":"consultant-internal","ttl_seconds":60}'
 ```
 
