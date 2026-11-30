@@ -15,10 +15,20 @@ PASSWORD = os.getenv("DEV_PASSWORD", "admin")
 
 @pytest.fixture
 def session(anon):
-    """Клиент с сессионной cookie после локального входа (OIDC отключён в dev)."""
+    """Клиент с сессией: cookie передаём вручную.
+
+    Gateway выставляет `Secure` (и префикс `__Host-`) — так и должно быть: браузер
+    на localhost считает контекст защищённым, а httpx Secure-cookie по http не отправляет.
+    Поэтому берём значение из Set-Cookie и шлём заголовком `Cookie`.
+    """
+    anon.headers["Origin"] = "http://localhost:8080"
     response = anon.post("/v1/auth/login", json={"username": LOGIN, "password": PASSWORD})
     if response.status_code != 200:
         pytest.skip(f"локальный вход недоступен: {response.status_code} {response.text[:120]}")
+
+    cookies = [value.split(";")[0] for value in response.headers.get_list("set-cookie")]
+    assert cookies, "login обязан выставить cookie"
+    anon.headers["Cookie"] = "; ".join(cookies)
     return anon
 
 

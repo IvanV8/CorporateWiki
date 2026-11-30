@@ -26,10 +26,13 @@ def _embed(text: str) -> list[float]:
     return response.json()["data"][0]["embedding"]
 
 
-def _client(api) -> httpx.Client:
-    """Клиент с dev-заголовком и act-токеном: сервис может требовать любой из них."""
-    client = api("acc-admin:admin:hr,finance")
-    token = mint_act_token(spaces=("hr", "finance"))
+def _client(api, spaces: tuple[str, ...]) -> httpx.Client:
+    """Клиент, чей act-токен содержит нужные пространства.
+
+    Namespace можно создавать только для пространства из scope токена — иначе 403.
+    """
+    client = api("acc-admin:admin:" + ",".join(spaces))
+    token = mint_act_token(spaces=spaces)
     if token:
         client.headers["X-Act-Token"] = token
     return client
@@ -81,8 +84,8 @@ def test_healthz(anon) -> None:
 
 
 def test_index_and_search_lexical(api) -> None:
-    client = _client(api)
     space = f"hr-{uuid.uuid4().hex[:6]}"
+    client = _client(api, (space,))
     alias = f"space-{space}"
     marker = f"уникальность{uuid.uuid4().hex[:8]}"
     text = f"Положение об отпусках: {marker} регулирует порядок предоставления отпуска."
@@ -103,8 +106,8 @@ def test_index_and_search_lexical(api) -> None:
 
 
 def test_foreign_space_is_hidden(api) -> None:
-    client = _client(api)
     space = f"finance-{uuid.uuid4().hex[:6]}"
+    client = _client(api, (space,))
     marker = f"секрет{uuid.uuid4().hex[:8]}"
     namespace = _namespace(client, space)
     _publish(
@@ -129,8 +132,8 @@ def test_foreign_space_is_hidden(api) -> None:
 
 
 def test_upsert_is_idempotent(api) -> None:
-    client = _client(api)
     space = f"hr-{uuid.uuid4().hex[:6]}"
+    client = _client(api, (space,))
     namespace = _namespace(client, space)
     chunk = _chunk(f"Идемпотентность {uuid.uuid4().hex[:8]}", space_id=space, namespace=space)
 
@@ -147,8 +150,8 @@ def test_upsert_is_idempotent(api) -> None:
 
 
 def test_swap_switches_alias_atomically(api) -> None:
-    client = _client(api)
     space = f"hr-{uuid.uuid4().hex[:6]}"
+    client = _client(api, (space,))
     alias = f"space-{space}"
     old_marker = f"старый{uuid.uuid4().hex[:8]}"
     new_marker = f"новый{uuid.uuid4().hex[:8]}"
@@ -169,12 +172,12 @@ def test_swap_switches_alias_atomically(api) -> None:
 
 
 def test_search_requires_known_alias(api) -> None:
-    client = _client(api)
+    client = _client(api, ("hr",))
     response = client.post(
         "/v1/search",
         json={"query": "что-то", "space_ids": [f"нет-такого-{uuid.uuid4().hex[:6]}"]},
     )
-    # Пустой scope или отсутствующий alias — не 500.
-    assert response.status_code in (200, 404), response.text
+    # Пространство вне scope → отказ или пустой результат, но не 500.
+    assert response.status_code in (200, 403, 404), response.text
     if response.status_code == 200:
         assert response.json()["results"] == []

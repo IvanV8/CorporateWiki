@@ -49,12 +49,21 @@ def test_reindex_validates_mode(api) -> None:
 
 def test_reindex_acl_accepted(api) -> None:
     client = _client(api)
-    space = f"hr-{uuid.uuid4().hex[:6]}"
-    response = client.post("/v1/reindex", json={"mode": "acl", "space_id": space})
-    assert response.status_code == 202, response.text
+    space = "hr"  # пространство должно быть в scope токена
+    response = client.post(
+        "/v1/reindex",
+        json={"mode": "acl", "space_id": space},
+        headers={"Idempotency-Key": str(uuid.uuid4())},
+    )
+    # Повторный acl-reindex того же пространства может вернуть 409 — это корректная
+    # идемпотентная защита от параллельного запуска.
+    assert response.status_code in (202, 409), response.text
     body = response.json()
-    assert "batch_id" in body
-    assert body["mode"] == "acl"
+    if response.status_code == 202:
+        assert "batch_id" in body
+        assert body["mode"] == "acl"
+    else:
+        assert body["code"] == "JOB_ALREADY_RUNNING"
 
 
 def test_stats_shape(api) -> None:
@@ -70,6 +79,7 @@ def test_create_job_requires_existing_version(api) -> None:
     client = _client(api)
     response = client.post(
         "/v1/jobs",
+        headers={"Idempotency-Key": str(uuid.uuid4())},
         json={
             "document_id": f"d-{uuid.uuid4().hex[:8]}",
             "version_id": f"v-{uuid.uuid4().hex[:8]}",

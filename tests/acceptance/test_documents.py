@@ -1,4 +1,4 @@
-﻿"""Приёмка documents: загрузка, версии, контент, ACL, мягкое удаление.
+"""Приёмка documents: загрузка, версии, контент, ACL, мягкое удаление.
 
 Критерии — docs/briefs/02-documents.md. Загрузка идёт реальным путём:
 presigned URL → S3 (MinIO) → создание документа.
@@ -180,3 +180,32 @@ def test_patch_requires_if_match(admin) -> None:
         headers={"If-Match": '"stale-etag"'},
     )
     assert stale.status_code == 412, stale.text
+
+
+def test_internal_content_accepts_dev_service(admin) -> None:
+    """ingest передаёт контент по X-Dev-Service: ingest (только при AUTH_DEV_MODE)."""
+    document_id, _ = _upload_and_create(
+        admin, space_id="hr", title=f"Для ingest {uuid.uuid4().hex[:6]}"
+    )
+    anchor = "#chunk-svc12345"
+    response = admin.put(
+        f"/internal/v1/documents/{document_id}/versions/1/content",
+        json={
+            "markdown": f'# Документ\n\n<a id="{anchor[1:]}"></a>\n\nТекст.',
+            "toc": [{"title": "Документ", "level": 1, "anchor": anchor}],
+            "chunk_anchors": [
+                {
+                    "chunk_id": "svc12345",
+                    "heading_path": "Документ",
+                    "anchor": anchor,
+                    "page_from": 1,
+                    "page_to": 1,
+                    "char_start": 0,
+                    "char_end": 10,
+                }
+            ],
+            "page_count": 1,
+        },
+        headers={"X-Dev-Service": "ingest"},
+    )
+    assert response.status_code in (200, 202, 204), response.text

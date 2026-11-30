@@ -65,6 +65,9 @@ $defaults = @{
     INGEST_DATABASE_URL    = "postgresql+asyncpg://consultant:consultant@localhost:5432/ingest"
     AUDIT_DATABASE_URL     = "postgresql+asyncpg://consultant:consultant@localhost:5432/audit"
     MODELS_URL             = "http://localhost:8090"
+    DEV_USERS              = "admin:admin:admin"
+    OIDC_ENABLED           = "false"
+    ALLOWED_ORIGINS        = '["http://localhost:8080","http://localhost:3000"]'
     MODELS_CONFIG          = '[{"id":"qwen2.5-14b-instruct","kind":"chat","runtime":"mock","url":"http://localhost:8090","is_default":true},{"id":"bge-m3","kind":"embedding","runtime":"mock","url":"http://localhost:8090","dimension":1024,"is_default":true},{"id":"bge-reranker-v2-m3","kind":"rerank","runtime":"mock","url":"http://localhost:8090","is_default":true}]' 
 }
 foreach ($key in $defaults.Keys) {
@@ -98,6 +101,16 @@ $env:TMP = $tmpDir; $env:TEMP = $tmpDir; $env:RUFF_CACHE_DIR = $ruffCache
 $baseUrl = "http://127.0.0.1:$Port"
 $logOut = Join-Path $serviceDir "verify.out.log"
 $logErr = Join-Path $serviceDir "verify.err.log"
+
+# Контейнер сервиса занимает тот же порт — останавливаем его на время приёмки.
+$composeFile = Join-Path $scriptRoot "deploy\docker-compose.yml"
+if ((Test-Path $composeFile) -and (Get-Command docker -ErrorAction SilentlyContinue)) {
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "SilentlyContinue"
+    $known = & docker compose -f $composeFile config --services
+    if ($known -contains $Service) { & docker compose -f $composeFile stop $Service | Out-Null }
+    $ErrorActionPreference = $prevEap
+}
 
 Push-Location $serviceDir
 try {
