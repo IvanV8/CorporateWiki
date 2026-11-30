@@ -9,7 +9,7 @@ from sqlalchemy import select, text
 from app.db.models import DeadLetter, DeletedDocument, Job, Stage, now
 from app.domain.errors import PipelineError
 from app.domain.jobs import STAGES, emit, identity, lock_number
-from app.domain.parsing import chunk_markdown, parse_file
+from app.domain.parsing import anchor_markdown, chunk_markdown, parse_file
 
 log = structlog.get_logger()
 DLQ = Counter('ingest_dead_letters_total', 'Exhausted jobs and messages', ['direction'])
@@ -131,11 +131,7 @@ class Pipeline:
         elif name == 'chunk':
             cp['chunks'] = chunk_markdown(cp['parsed']['markdown'], job.document_id, job.version_id, job.space_id,
                                           job.payload.get('title', 'Document'), job.payload.get('acl', []))
-            for node in cp['parsed']['toc']:
-                offset = int(node['anchor'].removeprefix('#heading-'))
-                containing = next((c for c in cp['chunks'] if c['char_start'] <= offset < c['char_end']), None)
-                if containing:
-                    node['anchor'] = containing['anchor']
+            anchor_markdown(cp['parsed'], cp['chunks'])
         elif name == 'embed':
             cp['model'] = job.payload.get('embedding_model') or self.settings.embedding_model
             cp['reused'] = await self.clients.embed(cp['chunks'], cp['model'], job.space_id)
