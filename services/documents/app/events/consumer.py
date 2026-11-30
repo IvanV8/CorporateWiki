@@ -1,10 +1,34 @@
 from datetime import datetime
 
+import structlog
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from app.db.models import ConsumedEvent, Document, Space, Version, now
 from app.domain.errors import Problem
+
+log = structlog.get_logger()
+
+# Normalize pipeline stages to the existing public ProcessingStatus vocabulary.
+STAGE_ALIASES = {
+    "fetch": "queued",
+    "parse": "parsing",
+    "chunk": "chunking",
+    "embed": "embedding",
+    "write_index": "indexing",
+    "swap": "swapping",
+    "publish": "done",
+}
+STAGE_STATUSES = {
+    "queued": "pending",
+    "parsing": "parsing",
+    "chunking": "chunking",
+    "embedding": "embedding",
+    "indexing": "embedding",
+    "swapping": "embedding",
+    "done": "embedding",
+    "failed": "failed",
+}
 
 
 def event_time(value):
@@ -31,6 +55,19 @@ async def consume(session, event):
         return True
     if kind not in {"ingest.completed.v1", "ingest.failed.v1", "ingest.stage.changed.v1"}:
         raise ValueError("Unsupported event type")
+    if kind == "ingest.stage.changed.v1":
+        raw_stage = data.get("stage")
+        stage = STAGE_ALIASES.get(raw_stage, raw_stage) if isinstance(raw_stage, str) else None
+        if stage not in STAGE_STATUSES:
+            log.warning(
+                "unknown_ingest_stage",
+                event_id=event_id,
+                stage=raw_stage,
+                trace_id=event.get("correlationid"),
+            )
+            return True
+        if not 0 <= data.get("progress", 0) <= 100:
+            raise ValueError("Invalid ingest progress")
     # Shared document row lock makes the version swap and the read model atomic.
     document = await session.scalar(
         select(Document).where(Document.id == data["document_id"]).with_for_update()
@@ -105,20 +142,7 @@ async def consume(session, event):
             }
             document.updated_at = now()
     else:
-        stages = {
-            "queued": "pending",
-            "parsing": "parsing",
-            "chunking": "chunking",
-            "embedding": "embedding",
-            "indexing": "embedding",
-            "swapping": "embedding",
-            "done": "embedding",
-            "failed": "failed",
-        }
-        stage = data["stage"]
-        if stage not in stages or not 0 <= data.get("progress", 0) <= 100:
-            raise ValueError("Invalid ingest progress")
-        version.status = stages[stage]
+        version.status = STAGE_STATUSES[stage]
         if version.version_no == latest_no:
             # Keep a published document available while a newer version is processing.
             if not document.current_version_id:
