@@ -99,8 +99,18 @@ class ServiceClients:
                                   {'space_id': space, 'generation': generation, 'mode': 'staging'})
 
     async def upsert(self, namespace, space, chunks, model):
+        required_fields = {
+            'chunk_id', 'document_id', 'version_id', 'space_id', 'ordinal',
+            'heading_path', 'text', 'anchor', 'content_hash', 'embedding',
+        }
+        # Optional ChunkInput fields must be absent rather than null, including on replay.
+        payload_chunks = [
+            {key: value for key, value in chunk.items()
+             if value is not None or key in required_fields}
+            for chunk in chunks
+        ]
         return await self.request('retrieval', 'POST', '/v1/index/namespaces/' + quote(namespace, safe='') + '/chunks:batchUpsert',
-                                  space, {'chunks': chunks, 'embedding_model': model})
+                                  space, {'chunks': payload_chunks, 'embedding_model': model})
 
     async def swap(self, namespace, space, alias):
         return await self.request('retrieval', 'POST', '/v1/index/namespaces/' + quote(namespace, safe='') + ':swap', space, {'alias': alias})
