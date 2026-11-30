@@ -74,6 +74,6 @@ cd services/documents && .venv\Scripts\python -m uvicorn app.main:app --port 808
 - [x] Окружение: venv, Docker, postgres+pgvector, redis, nats, S3-мок
 - [x] Пилот Codex ↔ DeepSeek: 11/11 приёмочных ([результат](docs/PILOT-RESULT.md))
 - [x] Волна 1: access, documents, models — 35/35 приёмочных, G1 ([результат](docs/WAVE1-RESULT.md))
-- [ ] Волна 2: retrieval, ingest, gateway
+- [x] Волна 2: retrieval, ingest, gateway — 20/20 приёмочных ([результат](docs/WAVE2-RESULT.md))
+- [ ] Шлюз G2: сквозной upload → index → wiki
 - [ ] Волна 3: chat, audit, web
-- [ ] Шлюзы G2–G4

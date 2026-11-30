@@ -153,6 +153,85 @@ services:
       models-mock:
         condition: service_healthy
 
+  # --- Волна 2 ------------------------------------------------------------
+  # Примечание: act-ключи в compose не передаются (PEM с переводами строк),
+  # поэтому auth-флоу gateway↔access проверяется локальным запуском с deploy/dev-keys.
+
+  retrieval:
+    build:
+      context: ../services/retrieval
+    environment:
+      ENV: dev
+      AUTH_DEV_MODE: "true"
+      DATABASE_URL: postgresql+asyncpg://consultant:consultant@postgres:5432/index
+      REDIS_URL: redis://redis:6379/0
+      NATS_URL: nats://nats:4222
+      MODELS_URL: http://models:8086
+    ports:
+      - "8084:8084"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      models:
+        condition: service_started
+
+  ingest:
+    build:
+      context: ../services/ingest
+    environment:
+      ENV: dev
+      AUTH_DEV_MODE: "true"
+      DATABASE_URL: postgresql+asyncpg://consultant:consultant@postgres:5432/ingest
+      REDIS_URL: redis://redis:6379/0
+      NATS_URL: nats://nats:4222
+      NATS_STREAM: CONSULTANT
+      S3_ENDPOINT_URL: http://s3:9000
+      S3_ACCESS_KEY: test
+      S3_SECRET_KEY: test
+      S3_BUCKET: docs
+      MODELS_URL: http://models:8086
+      RETRIEVAL_URL: http://retrieval:8084
+      DOCUMENTS_URL: http://documents:8082
+    ports:
+      - "8085:8085"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
+      s3:
+        condition: service_healthy
+      retrieval:
+        condition: service_started
+      documents:
+        condition: service_started
+
+  gateway:
+    build:
+      context: ../services/gateway
+    environment:
+      ENV: dev
+      AUTH_DEV_MODE: "true"
+      OIDC_ENABLED: "false"
+      DEV_USERS: admin:admin:admin
+      ALLOWED_ORIGINS: '["http://localhost:8080"]'
+      REDIS_URL: redis://redis:6379/0
+      ACCESS_URL: http://access:8081
+      DOCUMENTS_URL: http://documents:8082
+      INGEST_URL: http://ingest:8085
+      MODELS_URL: http://models:8086
+    ports:
+      - "8080:8080"
+    depends_on:
+      redis:
+        condition: service_healthy
+      access:
+        condition: service_started
+      documents:
+        condition: service_started
+
 volumes:
   pgdata:
   redisdata:
