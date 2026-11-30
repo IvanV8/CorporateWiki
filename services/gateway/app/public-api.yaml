@@ -1,0 +1,228 @@
+openapi: 3.1.0
+info:
+  title: Public API Gateway
+  version: 1.0.0
+  description: |
+    Публичная точка входа. Gateway отвечает только за: TLS, аутентификацию (OIDC),
+    rate limiting, маршрутизацию, проксирование SSE и приведение ошибок к RFC 7807.
+    Бизнес-логики здесь нет.
+
+    Доменные контракты — агрегация спецификаций сервисов:
+    `documents-service.yaml`, `chat-service.yaml`, `ingest-service.yaml`,
+    `access-service.yaml`, `audit-service.yaml`. Клиентский SDK генерируется из них.
+
+    Таблица маршрутов — в расширении `x-routes` (машиночитаемо для конфигурации Envoy
+    и для тестов маршрутизации).
+servers:
+  - url: https://consultant.corp.local
+    description: Публичный контур
+tags: [auth, meta]
+paths:
+  /healthz:
+    get:
+      tags: [meta]
+      operationId: gateway.healthz
+      security: []
+      responses:
+        "200": { description: Жив }
+  /readyz:
+    get:
+      tags: [meta]
+      operationId: gateway.readyz
+      security: []
+      responses:
+        "200": { description: Готов }
+        "503": { description: Один из upstream недоступен }
+
+  /v1/auth/oidc/authorize:
+    get:
+      tags: [auth]
+      operationId: gateway.oidcAuthorize
+      security: []
+      summary: Начать OIDC-вход (редирект на IdP)
+      parameters:
+        - name: return_to
+          in: query
+          schema: { type: string, example: /wiki/hr }
+      responses:
+        "302":
+          description: Редирект на IdP
+          headers:
+            Location: { schema: { type: string, format: uri } }
+
+  /v1/auth/callback:
+    get:
+      tags: [auth]
+      operationId: gateway.oidcCallback
+      security: []
+      summary: Callback IdP — устанавливает httpOnly cookie
+      parameters:
+        - name: code
+          in: query
+          required: true
+          schema: { type: string }
+        - name: state
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "302":
+          description: Редирект в приложение
+          headers:
+            Set-Cookie:
+              schema: { type: string, example: "__Host-dsh_at=...; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=900" }
+            Location: { schema: { type: string } }
+
+  /v1/auth/login:
+    post:
+      tags: [auth]
+      operationId: gateway.localLogin
+      security: []
+      summary: Локальный вход (только если OIDC отключён конфигурацией)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string }
+                password: { type: string, format: password }
+      responses:
+        "200":
+          description: Успех, cookie выставлены
+          headers:
+            Set-Cookie: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MeResponse" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+
+  /v1/auth/refresh:
+    post:
+      tags: [auth]
+      operationId: gateway.refresh
+      summary: Обновить access-токен по refresh-cookie (ротация)
+      security: []
+      responses:
+        "204":
+          description: Токен обновлён
+          headers:
+            Set-Cookie: { schema: { type: string } }
+        "401": { $ref: "#/components/responses/Problem" }
+
+  /v1/auth/logout:
+    post:
+      tags: [auth]
+      operationId: gateway.logout
+      summary: Завершить сессию и отозвать refresh
+      responses:
+        "204": { description: Выполнено }
+
+  /v1/me:
+    get:
+      tags: [auth]
+      operationId: gateway.me
+      summary: Текущий пользователь (прокси в access)
+      responses:
+        "200":
+          description: Профиль
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MeResponse" }
+        "401": { $ref: "#/components/responses/Problem" }
+
+x-routes:
+  - prefix: /v1/auth
+    upstream: gateway
+    auth: none
+    rate_limit: { rps: 20, burst: 40, per: ip }
+  - prefix: /v1/me
+    upstream: access
+    auth: user
+    timeout_ms: 300
+  - prefix: /v1/documents
+    upstream: documents
+    auth: user
+    methods: [GET, POST, PATCH, DELETE]
+    timeout_ms: 5000
+    roles: { write: [admin], read: [viewer, editor, admin] }
+    rate_limit: { rps: 50, burst: 100, per: user }
+  - prefix: /v1/uploads
+    upstream: documents
+    auth: user
+    roles: { write: [admin] }
+    timeout_ms: 1000
+  - prefix: /v1/spaces
+    upstream: documents
+    auth: user
+    timeout_ms: 1000
+  - prefix: /v1/sessions
+    upstream: chat
+    auth: user
+    streaming: true
+    timeout_ms: 120000
+    idle_timeout_ms: 30000
+    rate_limit: { rps: 10, burst: 20, per: user }
+  - prefix: /v1/jobs
+    upstream: ingest
+    auth: user
+    roles: { all: [admin] }
+    timeout_ms: 3000
+  - prefix: /v1/reindex
+    upstream: ingest
+    auth: user
+    roles: { all: [admin] }
+    timeout_ms: 3000
+  - prefix: /v1/audit
+    upstream: audit
+    auth: user
+    roles: { all: [admin] }
+    timeout_ms: 3000
+  - prefix: /internal
+    upstream: none
+    auth: deny
+    note: Внутренние пути не маршрутизируются наружу ни при каких условиях
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: __Host-dsh_at
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    Problem:
+      description: Ошибка RFC 7807
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        code: { type: string }
+        detail: { type: string }
+        trace_id: { type: string }
+    MeResponse:
+      type: object
+      required: [id, email, roles, spaces]
+      properties:
+        id: { type: string }
+        email: { type: string, format: email }
+        display_name: { type: string }
+        roles:
+          type: array
+          items: { type: string, enum: [admin, editor, viewer] }
+        spaces:
+          type: array
+          items: { type: string }
