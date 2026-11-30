@@ -48,12 +48,12 @@ paths:
         (4) расширение соседними чанками и лимит на документ.
 
         Вызов идемпотентен (read-only), но выполняется через POST из-за размера запроса.
-        Значения `top_k` ограничены сверху: `vector_candidates` ≤ 200, `rerank.top_n` ≤ 20.
+        Значения ограничены сверху: `vector_candidates` ≤ 200, `rerank.top_n` ≤ 100.
       parameters:
         - name: X-Timeout-Ms
           in: header
           description: Бюджет вызывающего; сервис обязан уложиться или вернуть 503 DEADLINE_EXCEEDED
-          schema: { type: integer, minimum: 50, maximum: 5000, default: 600 }
+          schema: { type: integer, minimum: 1, maximum: 5000, default: 600 }
       requestBody:
         required: true
         content:
@@ -350,7 +350,7 @@ components:
           type: object
           properties:
             enabled: { type: boolean, default: true }
-            top_n: { type: integer, minimum: 1, maximum: 20, default: 30 }
+            top_n: { type: integer, minimum: 1, maximum: 100, default: 30 }
             threshold: { type: number, format: float, minimum: 0, maximum: 1 }
         vector_candidates: { type: integer, minimum: 10, maximum: 200, default: 50 }
         lexical_candidates: { type: integer, minimum: 10, maximum: 200, default: 50 }

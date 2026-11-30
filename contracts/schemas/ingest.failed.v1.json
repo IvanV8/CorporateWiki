@@ -28,7 +28,8 @@
             "INDEX_WRITE_FAILED",
             "SWAP_FAILED",
             "TIMEOUT",
-            "QUOTA_EXCEEDED"
+            "QUOTA_EXCEEDED",
+            "CANCELLED"
           ]
         },
         "message": { "type": "string", "maxLength": 2000 },
