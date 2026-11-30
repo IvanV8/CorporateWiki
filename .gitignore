@@ -33,3 +33,6 @@ out/
 deploy/dev-keys/
 .verify-tmp/
 .ruff-cache/
+.local-checks/
+ruff-local.exe
+*.exe
