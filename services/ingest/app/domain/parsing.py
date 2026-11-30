@@ -2,6 +2,7 @@ import hashlib
 import io
 import math
 import re
+from bisect import bisect_left, bisect_right
 
 from app.domain.errors import PipelineError
 
@@ -115,3 +116,38 @@ def chunk_markdown(markdown, document_id, version_id, space_id, title='Document'
                        'content_hash': digest, 'page_from': page_from, 'page_to': page_to,
                        'char_start': start, 'char_end': end, 'acl': acl or []})
     return chunks
+
+
+def anchor_markdown(parsed, chunks):
+    markdown = parsed['markdown']
+    insertions = {}
+    for chunk in chunks:
+        insertions.setdefault(chunk['char_start'], []).append(
+            f'<a id="{chunk["anchor"].removeprefix("#")}"></a>\n')
+    for match in re.finditer(r'^(#{1,6})\s+(.+)$', markdown, re.MULTILINE):
+        insertions.setdefault(match.start(), []).append(
+            f'<a id="heading-{match.start()}"></a>\n')
+
+    positions = sorted(insertions)
+    parts, added, cursor = [], [0], 0
+    for position in positions:
+        markers = ''.join(insertions[position])
+        parts.extend((markdown[cursor:position], markers))
+        added.append(added[-1] + len(markers))
+        cursor = position
+    parts.append(markdown[cursor:])
+    parsed['markdown'] = ''.join(parts)
+
+    for chunk in chunks:
+        # Starts exclude markers at their boundary; ends exclude markers belonging
+        # to the next range. Interior markers count, including overlapping chunks.
+        start, end = chunk['char_start'], chunk['char_end']
+        chunk['char_start'] = start + added[bisect_right(positions, start)]
+        chunk['char_end'] = end + added[bisect_left(positions, end)]
+
+    # Build the TOC from the inserted heading markers in the final markdown.
+    parsed['toc'] = [
+        {'title': match[3], 'level': len(match[2]), 'anchor': '#' + match[1], 'children': []}
+        for match in re.finditer(r'<a id="(heading-\d+)"></a>\n(#{1,6})\s+(.+)$',
+                                 parsed['markdown'], re.MULTILINE)
+    ]
