@@ -1,10 +1,11 @@
 import asyncio
 import json
 from datetime import UTC, datetime, timedelta
+from functools import partial
 
 import nats
 import structlog
-from nats.js.api import ConsumerConfig, RetentionPolicy, StorageType, StreamConfig
+from nats.js.api import ConsumerConfig
 from nats.js.errors import NotFoundError
 from prometheus_client import Counter
 from sqlalchemy import func, select
@@ -69,14 +70,12 @@ async def relay_loop(settings, sessions):
                     connection = await nats.connect(settings.nats_url, connect_timeout=2,
                                                     max_reconnect_attempts=5)
                     js = connection.jetstream(timeout=3)
-                    try:
-                        await js.stream_info("ACCESS_EVENTS")
-                    except NotFoundError:
-                        await js.add_stream(config=StreamConfig(
-                            name="ACCESS_EVENTS", subjects=["access.policy.changed.v1"],
-                            storage=StorageType.FILE, retention=RetentionPolicy.LIMITS,
-                        ))
-                await relay_batch(sessions, js.publish)
+                try:
+                    await js.stream_info(settings.nats_stream)
+                except NotFoundError:
+                    log.warning("outbox_stream_missing", stream=settings.nats_stream)
+                else:
+                    await relay_batch(sessions, partial(js.publish, stream=settings.nats_stream))
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
