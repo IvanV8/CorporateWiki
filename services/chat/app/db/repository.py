@@ -4,21 +4,23 @@ import json
 from datetime import datetime
 
 from sqlalchemy import func, select, text, tuple_
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.db.models import Citation, Idempotency, Message, Session
 from app.domain.errors import Problem
 
 
-def session_scope(user):
-    return Session.user_id == user.id, Session.space_ids.contained_by(list(user.spaces))
+def session_scope(user) -> list[ColumnElement[bool]]:
+    return [Session.user_id == user.id, Session.space_ids.contained_by(list(user.spaces))]
 
 
-def message_scope(user):
-    return Message.space_ids.contained_by(list(user.spaces))
+def message_scope(user) -> list[ColumnElement[bool]]:
+    return [Message.space_ids.contained_by(list(user.spaces))]
 
 
 async def get_session(db, user, session_id, lock=False):
-    query = select(Session).where(Session.id == session_id, *session_scope(user))
+    conditions = [Session.id == session_id, *session_scope(user)]
+    query = select(Session).where(*conditions)
     if lock:
         query = query.with_for_update()
     item = await db.scalar(query)
@@ -28,9 +30,8 @@ async def get_session(db, user, session_id, lock=False):
 
 
 async def session_view(db, item, user):
-    count = await db.scalar(select(func.count()).select_from(Message).where(
-        Message.session_id == item.id, *message_scope(user)
-    ))
+    conditions = [Message.session_id == item.id, *session_scope(user), *message_scope(user)]
+    count = await db.scalar(select(func.count()).select_from(Message).join(Session).where(*conditions))
     return dict(id=item.id, user_id=item.user_id, title=item.title, space_ids=item.space_ids,
                 created_at=item.created_at.isoformat(), updated_at=item.updated_at.isoformat(),
                 message_count=count)
