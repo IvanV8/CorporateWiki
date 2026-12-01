@@ -11,7 +11,10 @@ export function safeReturn(path: string | null) {
 }
 export function authorize(returnTo: string) { return `${API_BASE}/v1/auth/oidc/authorize?${new URLSearchParams({ return_to: safeReturn(returnTo) })}`; }
 export async function responseError(response: Response, redirect = true): Promise<never> {
-  if (response.status === 401 && redirect && typeof window !== "undefined") window.location.assign(authorize(window.location.pathname + window.location.search + window.location.hash));
+  if (response.status === 401 && redirect && typeof window !== "undefined") {
+    const target = window.location.pathname + window.location.search + window.location.hash;
+    window.location.assign(`/login?return_to=${encodeURIComponent(target)}`);
+  }
   const parsed = problemSchema.safeParse(await response.json().catch(() => null));
   if (parsed.success) {
     const p = parsed.data;
