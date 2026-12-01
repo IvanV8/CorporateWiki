@@ -120,14 +120,20 @@ async def embeddings(payload: dict[str, Any]) -> dict[str, Any]:
 
 @app.post("/v1/rerank")
 async def rerank(payload: dict[str, Any]) -> dict[str, Any]:
-    query = str(payload.get("query", "")).lower().split()
+    # Короткие токены (предлоги, союзы) не считаем совпадением: иначе мок «находит» всё.
+    query = [token for token in str(payload.get("query", "")).lower().split() if len(token) >= 4]
     docs = payload.get("documents") or []
     scored: list[dict[str, Any]] = []
     for idx, doc in enumerate(docs):
-        text = str(doc.get("text", "")).lower()
+        # Контракт: {id, text}; TEI-совместимые клиенты присылают строки — принимаем оба вида.
+        if isinstance(doc, str):
+            text, doc_id = doc, str(idx)
+        else:
+            text, doc_id = str(doc.get("text", "")), str(doc.get("id", idx))
+        text = text.lower()
         overlap = sum(1 for token in set(query) if token in text)
         score = overlap / (len(set(query)) or 1)
-        scored.append({"id": doc.get("id", str(idx)), "index": idx, "score": round(score, 4)})
+        scored.append({"id": doc_id, "index": idx, "score": round(score, 4)})
 
     scored.sort(key=lambda item: (-item["score"], item["index"]))
     top_n = int(payload.get("top_n") or len(scored))

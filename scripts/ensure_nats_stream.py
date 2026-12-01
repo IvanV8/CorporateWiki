@@ -18,7 +18,7 @@ import nats
 from nats.js.api import StreamConfig
 
 # access.* живёт в собственном стриме ACCESS_EVENTS, который создаёт сам сервис.
-SUBJECTS = ["events.>", "documents.>", "ingest.>", "chat.>", "models.>"]
+SUBJECTS = ["events.>", "documents.>", "ingest.>", "access.>", "chat.>", "models.>"]
 
 
 async def main() -> int:

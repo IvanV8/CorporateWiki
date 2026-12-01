@@ -44,16 +44,16 @@ def test_event_is_stored_and_visible(api) -> None:
                 "actor": {"type": "user", "id": "u-1"},
                 "outcome": "success",
                 "request_id": "req-1",
+                "details": {"space_id": "hr"},
             }
         ]
     }
     created = client.post("/internal/v1/events", json=payload)
     assert created.status_code in (200, 201, 202), created.text
 
-    listed = client.get("/v1/events", params={"limit": 20})
-    assert listed.status_code == 200, listed.text
-    ids = [item["event_id"] for item in listed.json()["items"]]
-    assert event_id in ids
+    fetched = client.get(f"/v1/events/{event_id}")
+    assert fetched.status_code == 200, fetched.text
+    assert fetched.json()["event_id"] == event_id
 
 
 def test_duplicate_event_is_ignored(api) -> None:
@@ -68,6 +68,7 @@ def test_duplicate_event_is_ignored(api) -> None:
         "entity_id": "v-1",
         "actor": {"type": "service", "id": "ingest"},
         "outcome": "success",
+        "details": {"space_id": "hr"},
     }
     for _ in range(2):
         response = client.post("/internal/v1/events", json={"events": [event]})
@@ -92,16 +93,16 @@ def test_pii_is_stripped(api) -> None:
                 "entity_id": "s-1",
                 "actor": {"type": "user", "id": "u-1"},
                 "outcome": "success",
-                "details": {"content": "секретный текст", "text": "ещё текст", "safe": "ok"},
+                "details": {"space_id": "hr", "content": "секретный текст", "text": "ещё текст", "safe": "ok"},
             }
         ]
     }
     response = client.post("/internal/v1/events", json=payload)
     assert response.status_code in (200, 201, 202), response.text
 
-    listed = client.get("/v1/events", params={"limit": 50})
-    item = next(i for i in listed.json()["items"] if i["event_id"] == event_id)
-    details = item.get("details") or {}
+    fetched = client.get(f"/v1/events/{event_id}")
+    assert fetched.status_code == 200, fetched.text
+    details = fetched.json().get("details") or {}
     assert "content" not in details
     assert "text" not in details
 

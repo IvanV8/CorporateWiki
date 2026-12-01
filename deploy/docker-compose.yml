@@ -232,6 +232,63 @@ services:
       documents:
         condition: service_started
 
+  # --- Волна 3 ------------------------------------------------------------
+
+  chat:
+    build:
+      context: ../services/chat
+    environment:
+      ENV: dev
+      AUTH_DEV_MODE: "true"
+      DATABASE_URL: postgresql+asyncpg://consultant:consultant@postgres:5432/chat
+      REDIS_URL: redis://redis:6379/0
+      NATS_URL: nats://nats:4222
+      NATS_STREAM: CONSULTANT
+      RETRIEVAL_URL: http://retrieval:8084
+      MODELS_URL: http://models:8086
+      DOCUMENTS_URL: http://documents:8082
+    ports:
+      - "8083:8083"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      retrieval:
+        condition: service_started
+      models:
+        condition: service_started
+      documents:
+        condition: service_started
+
+  audit:
+    build:
+      context: ../services/audit
+    environment:
+      ENV: dev
+      AUTH_DEV_MODE: "true"
+      DATABASE_URL: postgresql+asyncpg://consultant:consultant@postgres:5432/audit
+      NATS_URL: nats://nats:4222
+      NATS_STREAM: CONSULTANT
+      RETRY_PATH: /tmp/audit-retry.sqlite3
+      REDIS_URL: redis://redis:6379/0
+    ports:
+      - "8087:8087"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ../apps/web
+    environment:
+      NEXT_PUBLIC_API_BASE: http://localhost:8080
+    ports:
+      - "3000:3000"
+    depends_on:
+      gateway:
+        condition: service_started
+
 volumes:
   pgdata:
   redisdata:

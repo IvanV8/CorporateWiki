@@ -98,6 +98,7 @@ $tmpDir = Join-Path $scriptRoot ".verify-tmp"
 $ruffCache = Join-Path $scriptRoot ".ruff-cache"
 New-Item -ItemType Directory -Force $tmpDir, $ruffCache | Out-Null
 $env:TMP = $tmpDir; $env:TEMP = $tmpDir; $env:RUFF_CACHE_DIR = $ruffCache
+$env:RETRY_PATH = Join-Path $tmpDir "audit-retry.sqlite3"
 $baseUrl = "http://127.0.0.1:$Port"
 $logOut = Join-Path $serviceDir "verify.out.log"
 $logErr = Join-Path $serviceDir "verify.err.log"
@@ -156,7 +157,7 @@ try {
     $surfaceExit = $LASTEXITCODE
 
     Write-Host "`n=== Ruff: $Service ===" -ForegroundColor Cyan
-    & $python -m ruff check (Join-Path $serviceDir "app") (Join-Path $serviceDir "tests") 2>&1 | Select-Object -Last 5
+    & $python -m ruff check --no-cache (Join-Path $serviceDir "app") (Join-Path $serviceDir "tests") 2>&1 | Select-Object -Last 5
     $ruffExit = $LASTEXITCODE
 
     Write-Host ""
