@@ -51,7 +51,8 @@ def restrict_scope(requested, allowed):
             response_model_exclude_none=True)
 async def list_sessions(request: Request, user: User, cursor: str | None = None, limit: Limit = 20):
     async with request.app.state.sessions() as db:
-        query = paginate(select(Session).where(*session_scope(user)), Session.updated_at,
+        conditions = session_scope(user)
+        query = paginate(select(Session).where(*conditions), Session.updated_at,
                          Session.id, cursor, limit, descending=True)
         rows = list(await db.scalars(query))
         result = {"items": [await session_view(db, item, user) for item in rows[:limit]]}
@@ -102,7 +103,8 @@ async def delete_session(sessionId: str, request: Request, user: User):
             Message.session_id == sessionId, Message.role == "assistant", Message.finish_reason.is_(None)))
         if pending:
             raise Problem(409, "SESSION_BUSY")
-        await db.execute(delete(Session).where(Session.id == sessionId, *session_scope(user)))
+        conditions = [Session.id == sessionId, *session_scope(user)]
+        await db.execute(delete(Session).where(*conditions))
     return Response(status_code=204)
 
 
@@ -112,8 +114,8 @@ async def list_messages(sessionId: str, request: Request, user: User,
                         cursor: str | None = None, limit: Limit = 20):
     async with request.app.state.sessions() as db:
         await get_session(db, user, sessionId)
-        query = paginate(select(Message).join(Session).where(
-            Message.session_id == sessionId, *session_scope(user), *message_scope(user)),
+        conditions = [Message.session_id == sessionId, *session_scope(user), *message_scope(user)]
+        query = paginate(select(Message).join(Session).where(*conditions),
             Message.created_at, Message.id, cursor, limit)
         rows = list(await db.scalars(query))
         result = {"items": [await message_view(db, item, user) for item in rows[:limit]]}
@@ -150,8 +152,9 @@ async def send_message(sessionId: str, body: SendMessageRequest, request: Reques
         previous, digest = await idempotency(db, scope, str(key), body.model_dump())
         session = await get_session(db, user, sessionId, lock=True)
         if previous:
-            item = await db.scalar(select(Message).where(
-                Message.id == previous.response["id"], *message_scope(user)))
+            conditions = [Message.id == previous.response["id"], Message.session_id == sessionId,
+                          *session_scope(user), *message_scope(user)]
+            item = await db.scalar(select(Message).join(Session).where(*conditions))
             if item is None:
                 raise Problem(404, "MESSAGE_NOT_FOUND")
             if item.finish_reason is None:
@@ -170,8 +173,8 @@ async def send_message(sessionId: str, body: SendMessageRequest, request: Reques
                 Message.session_id == sessionId, Message.role == "assistant", Message.finish_reason.is_(None)))
             if pending:
                 raise Problem(409, "SESSION_BUSY")
-            rows = list(await db.scalars(select(Message).where(
-                Message.session_id == sessionId, *message_scope(user))
+            conditions = [Message.session_id == sessionId, *session_scope(user), *message_scope(user)]
+            rows = list(await db.scalars(select(Message).join(Session).where(*conditions)
                 .order_by(Message.created_at.desc(), Message.id.desc()).limit(3)))
             history = [{"role": item.role, "content": item.content} for item in reversed(rows)]
             message_id = new_id()
@@ -188,8 +191,9 @@ async def send_message(sessionId: str, body: SendMessageRequest, request: Reques
 @router.post("/v1/messages/{messageId}/feedback", operation_id="chat.submitFeedback", status_code=204)
 async def feedback(messageId: str, body: FeedbackRequest, request: Request, user: User):
     async with request.app.state.sessions() as db, db.begin():
-        item = await db.scalar(select(Message).join(Session).where(
-            Message.id == messageId, Message.role == "assistant", *session_scope(user), *message_scope(user)))
+        conditions = [Message.id == messageId, Message.role == "assistant",
+                      *session_scope(user), *message_scope(user)]
+        item = await db.scalar(select(Message).join(Session).where(*conditions))
         if item is None:
             raise Problem(404, "MESSAGE_NOT_FOUND")
         await db.execute(insert(Feedback).values(message_id=messageId, user_id=user.id, **body.model_dump())
