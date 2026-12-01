@@ -232,8 +232,11 @@ services:
       REDIS_URL: redis://redis:6379/0
       ACCESS_URL: http://access:8081
       DOCUMENTS_URL: http://documents:8082
+      CHAT_URL: http://chat:8083
+      RETRIEVAL_URL: http://retrieval:8084
       INGEST_URL: http://ingest:8085
       MODELS_URL: http://models:8086
+      AUDIT_URL: http://audit:8087
     ports:
       - "8080:8080"
     depends_on:
