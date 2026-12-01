@@ -36,3 +36,4 @@ deploy/dev-keys/
 .local-checks/
 ruff-local.exe
 *.exe
+deploy/dev-keys.env

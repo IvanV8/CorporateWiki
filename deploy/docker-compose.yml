@@ -98,6 +98,8 @@ services:
   access:
     build:
       context: ../services/access
+    env_file:
+      - ./dev-keys.env
     environment:
       ENV: dev
       AUTH_DEV_MODE: "true"
@@ -117,6 +119,8 @@ services:
   documents:
     build:
       context: ../services/documents
+    env_file:
+      - ./dev-keys.env
     environment:
       ENV: dev
       AUTH_DEV_MODE: "true"
@@ -140,6 +144,8 @@ services:
   models:
     build:
       context: ../services/models
+    env_file:
+      - ./dev-keys.env
     environment:
       ENV: dev
       AUTH_DEV_MODE: "true"
@@ -160,6 +166,8 @@ services:
   retrieval:
     build:
       context: ../services/retrieval
+    env_file:
+      - ./dev-keys.env
     environment:
       ENV: dev
       AUTH_DEV_MODE: "true"
@@ -180,6 +188,8 @@ services:
   ingest:
     build:
       context: ../services/ingest
+    env_file:
+      - ./dev-keys.env
     environment:
       ENV: dev
       AUTH_DEV_MODE: "true"
@@ -211,12 +221,14 @@ services:
   gateway:
     build:
       context: ../services/gateway
+    env_file:
+      - ./dev-keys.env
     environment:
       ENV: dev
       AUTH_DEV_MODE: "true"
       OIDC_ENABLED: "false"
       DEV_USERS: admin:admin:admin
-      ALLOWED_ORIGINS: '["http://localhost:8080"]'
+      ALLOWED_ORIGINS: '["http://localhost:8080","http://localhost:3000"]'
       REDIS_URL: redis://redis:6379/0
       ACCESS_URL: http://access:8081
       DOCUMENTS_URL: http://documents:8082
@@ -237,6 +249,8 @@ services:
   chat:
     build:
       context: ../services/chat
+    env_file:
+      - ./dev-keys.env
     environment:
       ENV: dev
       AUTH_DEV_MODE: "true"
