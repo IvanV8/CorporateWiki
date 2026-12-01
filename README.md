@@ -75,5 +75,5 @@ cd services/documents && .venv\Scripts\python -m uvicorn app.main:app --port 808
 - [x] Пилот Codex ↔ DeepSeek: 11/11 приёмочных ([результат](docs/PILOT-RESULT.md))
 - [x] Волна 1: access, documents, models — 35/35 приёмочных, G1 ([результат](docs/WAVE1-RESULT.md))
 - [x] Волна 2: retrieval, ingest, gateway — 20/20 приёмочных ([результат](docs/WAVE2-RESULT.md))
-- [ ] Шлюз G2: сквозной upload → index → wiki
-- [ ] Волна 3: chat, audit, web
+- [x] Шлюз G2: сквозной upload → index → wiki ([результат](docs/G2-RESULT.md))
+- [x] Волна 3: chat, audit, web + G3 ([результат](docs/WAVE3-RESULT.md))
