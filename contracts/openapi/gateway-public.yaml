@@ -176,7 +176,7 @@ x-routes:
     auth: user
     roles: { all: [admin] }
     timeout_ms: 3000
-  - prefix: /v1/audit
+  - prefix: /v1/events
     upstream: audit
     auth: user
     roles: { all: [admin] }
