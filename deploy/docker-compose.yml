@@ -279,6 +279,8 @@ services:
   audit:
     build:
       context: ../services/audit
+    env_file:
+      - ./dev-keys.env
     environment:
       ENV: dev
       AUTH_DEV_MODE: "true"
