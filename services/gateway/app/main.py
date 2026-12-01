@@ -78,14 +78,30 @@ class Boundary:
         parent = request.headers.get('traceparent', '').split('-')
         request.state.trace_id = parent[1] if len(parent) == 4 else uuid.uuid4().hex
         started, status = time.monotonic(), 500
+        origin = request.headers.get('origin')
+        allowed_origin = origin is not None and origin in self.runtime.settings.allowed_origins
 
         async def traced_send(message):
             nonlocal status
             if message['type'] == 'http.response.start':
                 status = message['status']
                 message['headers'] = [(k, v) for k, v in message.get('headers', [])
-                                      if k.lower() != b'x-request-id']
+                                      if k.lower() != b'x-request-id'
+                                      and not k.lower().startswith(b'access-control-')]
                 message['headers'].append((b'x-request-id', request.state.request_id.encode('latin-1')))
+                # Responses vary by Origin, including errors and denied origins.
+                message['headers'].append((b'vary', b'Origin'))
+                if allowed_origin:
+                    message['headers'].extend([
+                        (b'access-control-allow-origin', origin.encode('latin-1')),
+                        (b'access-control-allow-credentials', b'true'),
+                    ])
+                    if request.method == 'OPTIONS' and status == 204:
+                        message['headers'].extend([
+                            (b'access-control-allow-methods', b'GET, POST, PUT, PATCH, DELETE, OPTIONS'),
+                            (b'access-control-allow-headers', b'Content-Type, Idempotency-Key, X-Request-Id'),
+                            (b'access-control-max-age', b'600'),
+                        ])
             await send(message)
 
         route = route_for(scope['path'])
@@ -102,6 +118,12 @@ class Boundary:
                     raise GatewayError(404, 'NOT_FOUND')
                 if route['upstream'] in {'gateway', 'access'} and path not in CONTRACT['paths']:
                     raise GatewayError(404, 'NOT_FOUND')
+            # Known paths accept preflight before method, CSRF, session and rate-limit checks.
+            if request.method == 'OPTIONS':
+                if not allowed_origin:
+                    raise GatewayError(403, 'CORS_ORIGIN_DENIED')
+                return await Response(status_code=204)(scope, receive, traced_send)
+            if path not in {'/healthz', '/readyz', '/metrics', '/openapi.json'}:
                 if 'methods' in route and request.method not in route['methods']:
                     raise GatewayError(405, 'METHOD_NOT_ALLOWED')
                 request.state.route = route
