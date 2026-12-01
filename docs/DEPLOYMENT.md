@@ -104,6 +104,35 @@ moto с поддержкой presigned URL — этого достаточно �
 
 ---
 
+## 3.5 Веб-интерфейс
+
+Веб-приложение уже в compose (сервис web, порт 3000):
+
+`powershell
+docker compose -f deploy/docker-compose.yml up -d
+# открыть http://localhost:3000
+# логин: admin / admin (dev-пользователь gateway)
+`
+
+Как это связано:
+
+- UI ходит в gateway по NEXT_PUBLIC_API_BASE=http://localhost:8080 (зашит при сборке образа);
+- gateway разрешает origin http://localhost:3000 и отвечает на CORS-preflight до аутентификации;
+- act-токены подписываются ключами из deploy/dev-keys.env (генерируется python scripts/dev_keys_env.py,
+  в git не попадает; compose подключает файл через env_file);
+- пользователь dmin заведён в БД ccess через /internal/dev/users.
+
+Разработка UI без контейнера:
+
+`powershell
+docker compose -f deploy/docker-compose.yml stop web
+cd apps/web && npm install && npm run dev     # http://localhost:3000
+`
+
+После смены NEXT_PUBLIC_API_BASE образ web нужно пересобрать: значение попадает
+в клиентский бандл на этапе 
+pm run build.
+
 ## 4. Масштабирование
 
 Четыре независимых уровня — масштабируются по отдельности, потому что узкие места разные.
