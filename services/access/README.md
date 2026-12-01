@@ -38,6 +38,7 @@ $env:SCOPE_CACHE_BACKEND = "memory"
 | `REDIS_URL` | По умолчанию dev URL `redis://localhost:6379/0` |
 | `SCOPE_CACHE_BACKEND` | `redis` по умолчанию, `memory` разрешён только в dev |
 | `NATS_URL` | По умолчанию dev URL `nats://localhost:4222` |
+| `NATS_STREAM` | Общий JetStream stream, по умолчанию `CONSULTANT` |
 | `RELAY_ENABLED` | По умолчанию `true`; включает relay и consumer |
 | `RELAY_INTERVAL_SECONDS` | Интервал relay, по умолчанию 1 с |
 | `GATEWAY_IDENTITIES` | JSON SAN DNS/URI имён gateway, по умолчанию `["gateway"]` |
@@ -125,8 +126,18 @@ Dev-seed возвращает 201 при первом запросе и 200 пр
 Relay использует JetStream PubAck и стабильный `Nats-Msg-Id`, повторяет публикацию
 до пяти раз с backoff. После пятой ошибки переносит запись в `dead_letters`,
 оставляет `published_at` пустым и исключает запись из последующих попыток.
-Stream `ACCESS_EVENTS` создаётся relay с subject `access.policy.changed.v1`.
-Stream для `documents.deleted.v1` создаётся владельцем документов/инфраструктурой.
+Все события идут в единый stream `CONSULTANT`, имя берётся из
+`settings.nats_stream` (переменная окружения `NATS_STREAM`). Инфраструктура создаёт
+stream и настраивает его subjects. Для access нужны:
+
+- `access.policy.changed.v1` — публикация изменений политики через outbox;
+- `documents.deleted.v1` — получение событий удаления документов.
+
+Сервис не создаёт stream. Если он отсутствует, relay пишет warning
+`outbox_stream_missing` и повторяет проверку через `RELAY_INTERVAL_SECONDS`.
+События остаются в outbox без увеличения счётчика попыток; после появления stream
+relay продолжает публикацию с прежним subject `access.policy.changed.v1`.
+
 Consumer выполняет transactional `INSERT ON CONFLICT DO NOTHING` по CloudEvent id
 и подтверждает сообщение после commit; ошибки также идут в DLQ после пяти доставок.
 В текущей схеме нет ссылок ACL на отдельные документы, поэтому document-deletion

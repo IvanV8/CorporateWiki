@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://consultant:consultant@localhost:5432/access"
     redis_url: str = "redis://localhost:6379/0"
     nats_url: str = "nats://localhost:4222"
+    nats_stream: str = "CONSULTANT"
     auth_dev_mode: bool = False
     act_audience: Literal["consultant-internal"] = "consultant-internal"
     act_keys: dict[str, str] = Field(default_factory=dict)
