@@ -542,6 +542,8 @@ components:
           type: string
           pattern: "^[a-z]{2}(-[A-Z]{2})?$"
         change_summary: { type: string, maxLength: 1000 }
+        department: { type: string, maxLength: 100 }
+        folder_id: { type: string }
 
     UpdateDocumentRequest:
       type: object
@@ -559,6 +561,8 @@ components:
         acl:
           type: array
           items: { type: string }
+        department: { type: string, maxLength: 100 }
+        folder_id: { type: string, nullable: true }
 
     Document:
       type: object
