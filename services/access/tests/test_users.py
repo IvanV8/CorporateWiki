@@ -12,7 +12,6 @@ from app.db.models import Outbox, Space, SpaceMember, User, UserRole
 from app.db.repository import Repository
 from app.domain.errors import AccessError
 
-
 ROOT = dev("root", "admin")
 
 
