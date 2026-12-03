@@ -159,6 +159,16 @@ x-routes:
     upstream: documents
     auth: user
     timeout_ms: 1000
+  - prefix: /v1/search
+    upstream: retrieval
+    auth: user
+    roles: { all: [editor, admin] }
+    timeout_ms: 5000
+  - prefix: /v1/playground
+    upstream: retrieval
+    auth: user
+    roles: { all: [editor, admin] }
+    timeout_ms: 8000
   - prefix: /v1/sessions
     upstream: chat
     auth: user

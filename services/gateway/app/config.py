@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     access_url: str = "http://localhost:8081"
     documents_url: str = "http://localhost:8082"
     chat_url: str = "http://localhost:8083"
+    retrieval_url: str = "http://localhost:8084"
     ingest_url: str = "http://localhost:8085"
     audit_url: str = "http://localhost:8087"
     models_url: str = "http://localhost:8086"
