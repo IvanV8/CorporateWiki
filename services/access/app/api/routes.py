@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Request, Response
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from sqlalchemy import or_, select
 
 from app.api import schemas as s
@@ -13,6 +13,35 @@ from app.domain.policy import decide
 from app.domain.tokens import Actor
 
 router = APIRouter()
+
+
+@router.get("/v1/users", operation_id="access.listUsers", response_model=s.UserPage,
+            response_model_exclude_none=True)
+async def users(
+    who: Annotated[Actor, Depends(actor)], repo: Annotated[Repository, Depends(repository)],
+    q: str | None = Query(default=None, max_length=200), role: s.Role | None = None,
+    space_id: str | None = None, limit: int = Query(default=50, ge=1, le=200),
+    cursor: str | None = None,
+):
+    return await repo.list_users(who, q, role, space_id, limit, cursor)
+
+
+@router.get("/v1/users/{userId}", operation_id="access.getUser", response_model=s.User)
+async def user(
+    userId: str, who: Annotated[Actor, Depends(actor)], repo: Annotated[Repository, Depends(repository)],
+):
+    await repo.require_user_admin(who)
+    return await repo.user_data(await repo.find_user(userId))
+
+
+@router.patch("/v1/users/{userId}", operation_id="access.updateUser", response_model=s.User)
+async def update_user(
+    userId: str, body: s.UpdateUserRequest, who: Annotated[Actor, Depends(actor)],
+    repo: Annotated[Repository, Depends(repository)],
+):
+    result = await repo.update_user(userId, body.model_dump(exclude_unset=True), who)
+    await repo.session.commit()
+    return result
 
 
 @router.get("/v1/me", operation_id="access.getMe", response_model=s.Principal)

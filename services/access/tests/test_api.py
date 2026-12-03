@@ -5,6 +5,9 @@ from app.api.dependencies import repository
 from app.domain.errors import AccessError
 
 PROTECTED = [
+    ("GET", "/v1/users", None),
+    ("GET", "/v1/users/alice", None),
+    ("PATCH", "/v1/users/alice", {"roles": ["viewer"]}),
     ("GET", "/v1/me", None),
     ("GET", "/v1/spaces", None),
     ("POST", "/v1/spaces", {"slug": "hr", "title": "HR", "acl_policy": "explicit"}),
