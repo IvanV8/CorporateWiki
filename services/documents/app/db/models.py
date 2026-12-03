@@ -38,11 +38,28 @@ class Space(Base):
     deleted: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
+class Folder(Base):
+    __tablename__ = "folders"
+    __table_args__ = (
+        UniqueConstraint(
+            "space_id", "parent_id", "name", name="uq_folders_name",
+            postgresql_nulls_not_distinct=True,
+        ),
+    )
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=new_id)
+    space_id: Mapped[str] = mapped_column(ForeignKey("spaces.id"))
+    name: Mapped[str] = mapped_column(String(100))
+    parent_id: Mapped[str | None] = mapped_column(ForeignKey("folders.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class Document(Base):
     __tablename__ = "documents"
     __table_args__ = (
         UniqueConstraint("space_id", "slug"),
         Index("ix_documents_space_status", "space_id", "status"),
+        Index("ix_documents_folder", "folder_id"),
         Index("ix_documents_updated", text("updated_at DESC")),
         Index("ix_documents_tags", "tags", postgresql_using="gin"),
         Index("ix_documents_title", text("to_tsvector('russian', title)"), postgresql_using="gin"),
@@ -66,6 +83,11 @@ class Document(Base):
     acl: Mapped[list[str]] = mapped_column(ARRAY(String), default=list)
     language: Mapped[str] = mapped_column(String, default="ru")
     created_by: Mapped[str] = mapped_column(String)
+    owner: Mapped[dict | None] = mapped_column(JSONB)
+    department: Mapped[str] = mapped_column(String(100), default="", server_default="")
+    folder_id: Mapped[str | None] = mapped_column(
+        ForeignKey("folders.id", ondelete="SET NULL")
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

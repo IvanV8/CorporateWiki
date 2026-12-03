@@ -25,6 +25,21 @@ ROOT = Path(__file__).resolve().parents[3]
 CONTRACT = yaml.safe_load((ROOT / "contracts/openapi/documents-service.yaml").read_text(encoding="utf-8"))
 
 
+def normalize_nullable(schema):
+    # The contract uses OpenAPI's nullable keyword alongside JSON Schema types.
+    if isinstance(schema, dict):
+        result = {key: normalize_nullable(value) for key, value in schema.items()}
+        if result.get("nullable") and isinstance(result.get("type"), str):
+            result["type"] = [result["type"], "null"]
+        return result
+    if isinstance(schema, list):
+        return [normalize_nullable(value) for value in schema]
+    return schema
+
+
+CONTRACT = normalize_nullable(CONTRACT)
+
+
 class FakeObjectStore:
     def __init__(self):
         self.objects = {}

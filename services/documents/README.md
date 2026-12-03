@@ -3,6 +3,50 @@
 Владелец PostgreSQL БД `docs` и S3-бакета `docs`. Метаданные, версии, wiki-контент,
 каталог, навигация и проекция обработки. Парсинг и индексацию выполняет ingest.
 
+## Папки и метаданные B2
+
+Миграция `documents_0002` добавляет `folders`, `documents.department`, `folder_id`
+и nullable JSONB `owner`. Владелец фиксируется при создании как `{id: sub,
+display_name: name || sub}` из проверенного act-токена; в dev display_name равен id.
+Старые документы сохраняют `owner=null`; PATCH владельца не меняет.
+`current_version` возвращается для каждого документа, включая ожидающий обработки.
+
+`GET /v1/folders?space_id=hr` возвращает плоское дерево пространства;
+`parent_id` сужает его до непосредственных детей. Пространство вне scope даёт 403,
+папка вне scope при обращении по id — 404. Мутации доступны только admin.
+`document_count` считается SQL-запросом по непосредственным документам папки
+с теми же ACL/статусными фильтрами, что и каталог; подпапки не суммируются.
+
+Удаление папки с живыми документами (включая скрытые ACL) или подпапками даёт
+409 `FOLDER_NOT_EMPTY`. Документы не удаляются и не перемещаются.
+Если остались только soft-deleted документы, папку можно удалить, их `folder_id`
+обнуляется FK `ON DELETE SET NULL`. Дубли имени среди детей одного родителя,
+включая корень с `parent_id=NULL`, дают 409 `FOLDER_EXISTS`.
+Перенос в себя/потомка даёт 409 `FOLDER_CYCLE`; родитель из другого пространства — 404.
+
+Создание и удаление публикуют `documents.folder.created.v1` и
+`documents.folder.deleted.v1` через outbox в той же транзакции. Конверт и поля
+actor/occurred_at/correlation_id используют существующий формат `documents.*`.
+Stream NATS должен принимать эти subjects. Переименование/перенос отдельного
+события папки не создаёт.
+
+Документы принимают `department` и `folder_id`; каталог фильтруется по ним.
+`PATCH {"folder_id":null}` переносит документ в корень. При смене пространства
+без явного `folder_id` прежняя папка сбрасывается; явная папка должна принадлежать
+новому пространству. Изменения документов сохраняют прежний механизм ETag и outbox.
+
+```sh
+curl -X POST http://localhost:8082/v1/folders \
+  -H 'X-Dev-User: alice:admin:hr' -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: f49d7267-c09e-4578-84cf-c8b7250f03b4' \
+  -d '{"space_id":"hr","name":"Policies"}'
+curl 'http://localhost:8082/v1/folders?space_id=hr' -H 'X-Dev-User: alice:employee:hr'
+curl -X PATCH http://localhost:8082/v1/folders/<folder_id> \
+  -H 'X-Dev-User: alice:admin:hr' -H 'Content-Type: application/json' \
+  -d '{"name":"New name","parent_id":null}'
+curl -X DELETE http://localhost:8082/v1/folders/<folder_id> -H 'X-Dev-User: alice:admin:hr'
+```
+
 ## Запуск
 
 Из `services/documents`, Python 3.12, зависимости из общей `.venv`:
