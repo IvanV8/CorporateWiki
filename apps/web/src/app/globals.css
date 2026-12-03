@@ -2,6 +2,23 @@
 @tailwind components;
 @tailwind utilities;
 
+.admin-document-layout { display:grid; grid-template-columns:minmax(180px,240px) minmax(0,1fr); gap:24px; }
+.admin-document-layout>section { min-width:0; }
+.folder-rail { border-right:1px solid var(--border); padding-right:16px; }
+.folder-rail h2 { font-size:18px; }
+.folder-list { list-style:none; padding-left:12px; margin:8px 0; }
+.folder-row { display:flex; flex-wrap:wrap; align-items:start; gap:4px; }
+.folder-row>button { text-align:left; justify-content:start; overflow-wrap:anywhere; min-width:0; }
+.folder-row details { font-size:12px; }
+.folder-row summary { margin:8px 0; }
+.folder-rail [aria-pressed=true] { background:var(--hover); }
+.admin-dialog { width:min(520px,calc(100% - 32px)); max-height:85dvh; overflow:auto; background:var(--canvas); color:var(--ink); border:1px solid var(--border); border-radius:var(--radius); padding:24px; }
+.admin-dialog::backdrop { background:rgb(0 0 0 / 35%); }
+.admin-dialog fieldset { border:1px solid var(--border); padding:12px; min-width:0; }
+.check-option { display:flex; align-items:center; gap:12px; min-height:44px; overflow-wrap:anywhere; }
+.check-option input { width:20px; min-height:20px; height:20px; flex-shrink:0; accent-color:var(--action); }
+@media (max-width:1000px) { .admin-document-layout { grid-template-columns:1fr; } .folder-rail { border-right:0; border-bottom:1px solid var(--border); padding:0 0 16px; } }
+
 :root {
   --canvas:#FFFFFF; --sidebar:#F7F7F5; --ink:#37352F; --secondary:#787774;
   --border:#E9E9E7; --hover:#EFEFED; --action:#37352F; --accent:#E34D43;

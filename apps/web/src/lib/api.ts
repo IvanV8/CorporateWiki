@@ -18,7 +18,7 @@ export async function responseError(response: Response, redirect = true): Promis
   const parsed = problemSchema.safeParse(await response.json().catch(() => null));
   if (parsed.success) {
     const p = parsed.data;
-    const friendly = p.status === 413 ? "Файл слишком большой. Максимальный размер — 50 МБ." : p.status === 409 ? "Конфликт: документ уже существует или был изменён. Обновите данные." : p.detail || p.title;
+    const friendly = p.code === "FOLDER_NOT_EMPTY" ? "Папка не пуста. Сначала переместите документы и вложенные папки." : p.code === "SELF_DEMOTION" ? "Нельзя снять с себя роль администратора. Попросите другого администратора изменить ваши права." : p.status === 413 ? "Файл слишком большой. Максимальный размер — 50 МБ." : p.status === 409 ? "Конфликт: документ уже существует или был изменён. Обновите данные." : p.detail || p.title;
     throw new ApiError(p.status, p.code, friendly, p.trace_id);
   }
   throw new ApiError(response.status, "HTTP_ERROR", `Не удалось выполнить запрос (${response.status}).`);
