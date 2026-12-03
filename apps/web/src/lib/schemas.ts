@@ -1,7 +1,7 @@
 import { z } from "zod";
 export const meSchema = z.object({ id: z.string(), email: z.string(), display_name: z.string().optional(), roles: z.array(z.enum(["admin", "editor", "viewer"])), spaces: z.array(z.string()) });
 export const statusSchema = z.enum(["pending", "parsing", "chunking", "embedding", "ready", "failed", "archived", "deleted"]);
-export const documentSchema = z.object({ id: z.string(), space_id: z.string(), slug: z.string(), title: z.string(), doc_type: z.string(), status: statusSchema, current_version: z.number(), created_at: z.string(), updated_at: z.string(), tags: z.array(z.string()).optional(), chunk_count: z.number().optional(), page_count: z.number().optional() });
+export const documentSchema = z.object({ id: z.string(), space_id: z.string(), slug: z.string(), title: z.string(), doc_type: z.string(), status: statusSchema, current_version: z.number(), created_at: z.string(), updated_at: z.string(), owner: z.object({ id: z.string().optional(), display_name: z.string().optional() }).nullish(), department: z.string().optional(), folder_id: z.string().nullish(), tags: z.array(z.string()).optional(), chunk_count: z.number().optional(), page_count: z.number().optional() });
 export const refSchema = z.object({ document_id: z.string(), accessible: z.boolean(), title: z.string().optional(), slug: z.string().optional(), space_id: z.string().optional() });
 export const spaceSchema = z.object({ id: z.string(), slug: z.string(), title: z.string(), doc_count: z.number().optional() });
 export type TocNode = { title: string; level: number; anchor: string; children?: TocNode[] };
@@ -21,6 +21,9 @@ export type Document = z.infer<typeof documentSchema>;
 export type Citation = z.infer<typeof citationSchema>;
 export type Message = z.infer<typeof messageSchema>;
 export type DocumentRef = z.infer<typeof refSchema>;
+export const folderSchema = z.object({ id: z.string(), space_id: z.string(), name: z.string(), parent_id: z.string().nullish(), document_count: z.number().optional(), created_at: z.string(), updated_at: z.string() });
+export type Folder = z.infer<typeof folderSchema>;
+export const userSchema = meSchema.extend({ display_name: z.string(), created_at: z.string().optional(), updated_at: z.string().optional() });
 export const searchHitSchema = z.object({
   chunk_id: z.string(), document_id: z.string(), version_id: z.string(), space_id: z.string(),
   heading_path: z.string(), text: z.string().optional(), anchor: z.string().optional(),
