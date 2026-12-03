@@ -15,9 +15,16 @@ export const acceptedSchema = z.object({ document_id: z.string(), version_id: z.
 export const sessionSchema = z.object({ id: z.string(), user_id: z.string(), title: z.string().optional(), created_at: z.string(), updated_at: z.string(), message_count: z.number() });
 export const citationSchema = z.object({ index: z.number(), document_id: z.string(), title: z.string(), anchor: z.string(), slug: z.string().optional(), space_id: z.string().optional(), heading_path: z.string().optional(), page_from: z.number().optional() });
 export const messageSchema = z.object({ id: z.string(), session_id: z.string(), role: z.enum(["user", "assistant"]), content: z.string(), created_at: z.string(), citations: z.array(citationSchema).optional(), finish_reason: z.enum(["stop", "length", "no_answer", "error"]).optional(), degraded: z.boolean().optional() });
-export const auditSchema = z.object({ event_id: z.string(), occurred_at: z.string(), action: z.string(), outcome: z.enum(["success", "denied", "failure"]), entity_type: z.string().optional(), entity_id: z.string().optional(), actor: z.object({ type: z.string(), id: z.string(), display_name: z.string().optional() }).optional(), details: z.record(z.unknown()).optional(), trace_id: z.string().optional() });
+export const auditSchema = z.object({ event_id: z.string(), occurred_at: z.string(), action: z.string(), outcome: z.enum(["success", "denied", "failure"]), entity_type: z.string().optional(), entity_id: z.string().optional(), actor: z.object({ type: z.string(), id: z.string(), display_name: z.string().optional() }).optional(), details: z.record(z.unknown()).optional(), trace_id: z.string().optional() }).passthrough();
 export const page = <T extends z.ZodTypeAny>(item: T) => z.object({ items: z.array(item), next_cursor: z.string().nullish() });
 export type Document = z.infer<typeof documentSchema>;
 export type Citation = z.infer<typeof citationSchema>;
 export type Message = z.infer<typeof messageSchema>;
 export type DocumentRef = z.infer<typeof refSchema>;
+export const searchHitSchema = z.object({
+  chunk_id: z.string(), document_id: z.string(), version_id: z.string(), space_id: z.string(),
+  heading_path: z.string(), text: z.string().optional(), anchor: z.string().optional(),
+  score_fused: z.number(), score_rerank: z.number().optional(), rank: z.number(),
+  page_from: z.number().optional(), page_to: z.number().optional(),
+});
+export const searchResponseSchema = z.object({ results: z.array(searchHitSchema), total_candidates: z.number(), timings: z.object({ total_ms: z.number() }) });

@@ -1,4 +1,4 @@
-﻿@tailwind base;
+@tailwind base;
 @tailwind components;
 @tailwind utilities;
 
@@ -161,6 +161,20 @@ details form { margin-top:16px; }
 .composer textarea { border:0; padding:8px 0; min-height:88px; }
 .composer-actions { display:flex; gap:12px; justify-content:flex-end; }
 .table-frame { overflow-x:auto; }
+.admin-content .table-frame table { min-width:720px; }
+.admin-content .panel summary { cursor:pointer; font-weight:500; }
+.admin-content .panel[open] summary { margin-bottom:20px; }
+.admin-content .panel summary svg { display:inline; vertical-align:middle; margin-right:4px; }
+.rag-hit { padding:24px 0; border-top:1px solid var(--border); }
+.rag-hit h2 { font-size:18px; }
+.rag-hit .section-heading { align-items:flex-start; flex-wrap:wrap; }
+.score-values { display:flex; flex-wrap:wrap; gap:16px; font-size:12px; font-variant-numeric:tabular-nums; }
+.rag-metadata { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:16px; margin-bottom:20px; }
+.admin-content dt { color:var(--secondary); font-size:12px; }
+.planned-state { padding:48px 24px; text-align:center; }
+.planned-state>svg { margin:0 auto 20px; color:var(--secondary); }
+.planned-state p { max-width:60ch; margin:0 auto 24px; }
+.admin-content .composer-actions { flex-wrap:wrap; }
 table { width:100%; border-collapse:collapse; text-align:left; font-variant-numeric:tabular-nums; }
 th { font-size:12px; color:var(--secondary); font-weight:400; }
 th,td { padding:12px; border-bottom:1px solid var(--border); vertical-align:top; }
