@@ -10,16 +10,18 @@ from app.api.auth import Principal, authenticate, require_admin
 from app.api.schemas import (
     BatchResolve,
     CreateDocument,
+    CreateFolder,
     CreateVersion,
     ParsedContent,
     PatchDocument,
+    PatchFolder,
     Status,
     UploadRequest,
 )
 from app.db.models import Document, Link, Space, Version
 from app.db.repository import get_document as get_scoped_document
 from app.db.repository import visible
-from app.domain import service
+from app.domain import folders, service
 from app.domain.errors import Problem
 
 router = APIRouter()
@@ -77,9 +79,15 @@ async def list_documents(
     q: Annotated[str | None, Query(max_length=200)] = None,
     status: Status | None = None,
     tag: str | None = None,
+    folder_id: str | None = None,
+    department: str | None = None,
     sort: Literal["updated_at:desc", "title:asc", "created_at:desc"] = "updated_at:desc",
 ):
     query = select(Document).where(*visible(user))
+    if folder_id is not None:
+        query = query.where(Document.folder_id == folder_id)
+    if department is not None:
+        query = query.where(Document.department == department)
     if space_id is not None:
         query = query.where(Document.space_id == space_id)
     if q:
@@ -93,6 +101,8 @@ async def list_documents(
     field_name, direction = sort.split(":")
     field = getattr(Document, field_name)
     filters = service.digest([space_id, q, status, tag, sort])
+    if folder_id is not None or department is not None:
+        filters = service.digest([filters, folder_id, department])
     if cursor is not None:
         data = service.cursor_decode(cursor)
         try:
@@ -310,6 +320,38 @@ async def batch_resolve(request: Request, body: BatchResolve, user: User, db: DB
             resolved.get(doc_id, {"document_id": doc_id, "accessible": False}) for doc_id in body.document_ids
         ]
     }
+
+
+@router.get("/v1/folders", operation_id="documents.listFolders")
+async def list_folders(user: User, db: DB, space_id: str, parent_id: str | None = None):
+    return await folders.list_folders(db, user, space_id, parent_id)
+
+
+@router.post("/v1/folders", status_code=201, operation_id="documents.createFolder")
+async def create_folder(request: Request, body: CreateFolder, user: User, db: DB, key: IdempotencyKey):
+    require_admin(user)
+    folders.require_space(user, body.space_id)
+    return await service.idempotent(
+        db, f"{user.id}:folders", str(key), body.model_dump(mode="json"),
+        lambda: folders.create_folder(db, user, body, request.state.trace_id),
+    )
+
+
+@router.patch("/v1/folders/{folderId}", operation_id="documents.updateFolder")
+async def update_folder(
+    folder_id: Annotated[str, Path(alias="folderId")], body: PatchFolder, user: User, db: DB,
+):
+    require_admin(user)
+    return await folders.update_folder(db, user, folder_id, body.model_dump(exclude_unset=True))
+
+
+@router.delete("/v1/folders/{folderId}", status_code=204, operation_id="documents.deleteFolder")
+async def delete_folder(
+    request: Request, folder_id: Annotated[str, Path(alias="folderId")], user: User, db: DB,
+):
+    require_admin(user)
+    await folders.delete_folder(db, user, folder_id, request.state.trace_id)
+    return Response(status_code=204)
 
 
 @router.get("/v1/spaces", operation_id="documents.listSpaces")

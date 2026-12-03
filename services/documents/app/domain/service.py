@@ -209,6 +209,10 @@ async def create_document(session, store, user, body, trace_id):
         raise Problem(403, "SPACE_FORBIDDEN")
     await advisory_lock(session, f"space:{body.space_id}")
     await ensure_space(session, body.space_id)
+    if body.folder_id is not None:
+        from app.domain.folders import get_folder
+
+        await get_folder(session, user, body.folder_id, body.space_id)
     document_id = new_id()
     slug = re.sub(r"[^\w]+", "-", body.title.lower()).strip("-")[:120] or "document"
     document = Document(
@@ -222,6 +226,9 @@ async def create_document(session, store, user, body, trace_id):
         language=body.language,
         created_by=user.id,
         status="pending",
+        owner={"id": user.id, "display_name": user.name or user.id},
+        department=body.department,
+        folder_id=body.folder_id,
     )
     session.add(document)
     await session.flush()
@@ -256,6 +263,9 @@ async def serialize_document(session, document):
         "doc_type": document.doc_type,
         "status": document.status,
         "current_version": version.version_no,
+        "owner": document.owner,
+        "department": document.department,
+        "folder_id": document.folder_id,
         "tags": document.tags,
         "acl": document.acl,
         "language": document.language,
@@ -311,6 +321,7 @@ async def patch_metadata(session, user, document, changes, if_match, trace_id):
     if if_match != etag(document):
         raise Problem(412, "ETAG_MISMATCH")
     previous = {"space_id": document.space_id, "acl": document.acl}
+    folder_explicit = "folder_id" in changes
     changes = {key: value for key, value in changes.items() if getattr(document, key) != value}
     if not changes:
         return
@@ -319,6 +330,15 @@ async def patch_metadata(session, user, document, changes, if_match, trace_id):
         raise Problem(403, "SPACE_FORBIDDEN")
     for space_id in sorted({document.space_id, new_space}):
         await advisory_lock(session, f"space:{space_id}")
+    target_folder = changes.get("folder_id", document.folder_id)
+    if new_space != document.space_id and not folder_explicit and document.folder_id is not None:
+        # A folder belongs to its original space; moving a document leaves that folder.
+        changes["folder_id"] = None
+        target_folder = None
+    if target_folder is not None:
+        from app.domain.folders import get_folder
+
+        await get_folder(session, user, target_folder, new_space)
     if new_space != document.space_id:
         await ensure_space(session, new_space)
         hashes = select(Version.sha256).where(Version.document_id == document.id)

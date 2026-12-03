@@ -13,6 +13,7 @@ class Principal:
     spaces: tuple[str, ...]
     groups: tuple[str, ...] = ()
     service: bool = False
+    name: str | None = None
 
     @property
     def admin(self):
@@ -68,6 +69,7 @@ async def authenticate(request: Request) -> Principal:
             tuple(claims.get("spaces", [])),
             tuple(claims.get("groups", [])),
             claims.get("actor_type") == "service",
+            claims.get("name") if isinstance(claims.get("name"), str) else None,
         )
     except (jwt.PyJWTError, KeyError, ValueError, TypeError) as exc:
         raise Problem(401, "INVALID_TOKEN") from exc
