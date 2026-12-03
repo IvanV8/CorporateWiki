@@ -1,8 +1,9 @@
+import base64
 import hashlib
 import json
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete, exists, func, or_, select, update
+from sqlalchemy import delete, exists, func, or_, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,6 +19,7 @@ from app.db.models import (
 )
 from app.domain.cache import ScopeCache
 from app.domain.errors import AccessError
+from app.domain.policy import ROLES
 from app.domain.tokens import Actor, ulid
 
 
@@ -25,6 +27,129 @@ class Repository:
     def __init__(self, session: AsyncSession, cache: ScopeCache):
         self.session = session
         self.cache = cache
+
+    async def require_user_admin(self, actor: Actor):
+        try:
+            await self.require_admin(actor)
+        except AccessError as exc:
+            if exc.status in (403, 404):
+                raise AccessError(403, "ADMIN_REQUIRED", "Global admin role required") from exc
+            raise
+
+    async def find_user(self, user_id: str) -> User:
+        user = await self.session.get(User, user_id)
+        if user is None:
+            raise AccessError(404, "USER_NOT_FOUND", "User not found")
+        return user
+
+    async def users_data(self, users: list[User]) -> list[dict]:
+        ids = [user.id for user in users]
+        roles = {user_id: set() for user_id in ids}
+        spaces = {user_id: [] for user_id in ids}
+        for user_id, role in await self.session.execute(select(UserRole.user_id, UserRole.role).where(
+            UserRole.user_id.in_(ids),
+        )):
+            roles[user_id].add(role)
+        for user_id, space_id in await self.session.execute(select(
+            SpaceMember.user_id, SpaceMember.space_id,
+        ).where(SpaceMember.user_id.in_(ids)).order_by(SpaceMember.space_id)):
+            spaces[user_id].append(space_id)
+        return [{"id": user.id, "email": user.email, "display_name": user.display_name,
+                 "roles": sorted(roles[user.id]), "spaces": spaces[user.id],
+                 "created_at": user.created_at} for user in users]
+
+    async def user_data(self, user: User) -> dict:
+        return (await self.users_data([user]))[0]
+
+    @staticmethod
+    def user_cursor(user: User) -> str:
+        value = json.dumps([user.created_at.isoformat(), user.id]).encode()
+        return base64.urlsafe_b64encode(value).decode().rstrip("=")
+
+    @staticmethod
+    def parse_user_cursor(cursor: str) -> tuple[datetime, str]:
+        try:
+            value = json.loads(base64.b64decode(
+                cursor + "=" * (-len(cursor) % 4), altchars=b"-_", validate=True,
+            ))
+            if not isinstance(value, list) or len(value) != 2 or not all(
+                isinstance(item, str) for item in value
+            ):
+                raise ValueError("Invalid cursor shape")
+            created_at = datetime.fromisoformat(value[0])
+            if created_at.tzinfo is None:
+                raise ValueError("Cursor timestamp must include timezone")
+            return created_at, value[1]
+        except (ValueError, TypeError) as exc:
+            raise AccessError(422, "VALIDATION_ERROR", "Invalid user cursor") from exc
+
+    async def list_users(self, actor, q=None, role=None, space_id=None, limit=50, cursor=None):
+        await self.require_user_admin(actor)
+        query = select(User)
+        if q is not None:
+            # User input is a literal substring, including SQL wildcard characters.
+            query = query.where(or_(User.display_name.icontains(q, autoescape=True),
+                                    User.email.icontains(q, autoescape=True)))
+        if role is not None:
+            query = query.where(exists(select(UserRole.id).where(
+                UserRole.user_id == User.id, UserRole.role == role,
+            )))
+        if space_id is not None:
+            query = query.where(exists(select(SpaceMember.user_id).where(
+                SpaceMember.user_id == User.id, SpaceMember.space_id == space_id,
+            )))
+        if cursor is not None:
+            query = query.where(tuple_(User.created_at, User.id) > self.parse_user_cursor(cursor))
+        users = list((await self.session.scalars(
+            query.order_by(User.created_at, User.id).limit(limit + 1),
+        )).all())
+        page = {"items": await self.users_data(users[:limit])}
+        if len(users) > limit:
+            page["next_cursor"] = self.user_cursor(users[limit - 1])
+        return page
+
+    async def update_user(self, user_id: str, body: dict, actor: Actor):
+        # Serialize with membership/role changes, then recheck current admin privileges.
+        await self.policy_lock()
+        await self.require_user_admin(actor)
+        user = await self.find_user(user_id)
+        if "roles" in body and not set(body["roles"]) <= ROLES:
+            raise AccessError(422, "VALIDATION_ERROR", "Unknown role")
+        if user_id == actor.subject and "roles" in body and "admin" not in body["roles"]:
+            raise AccessError(409, "SELF_DEMOTION", "Cannot remove your own admin role")
+        before = await self.user_data(user)
+        changed_fields = [field for field in ("roles", "spaces")
+                          if field in body and set(body[field]) != set(before[field])]
+        if "spaces" in changed_fields:
+            requested = set(body["spaces"])
+            found = set((await self.session.scalars(select(Space.id).where(
+                Space.id.in_(requested),
+            ))).all())
+            if found != requested:
+                raise AccessError(422, "VALIDATION_ERROR", "Unknown space")
+            await self.session.execute(delete(SpaceMember).where(
+                SpaceMember.user_id == user_id, SpaceMember.space_id.not_in(requested),
+            ))
+            # Retained memberships keep their existing per-space role and added_at.
+            for space_id in sorted(requested - set(before["spaces"])):
+                self.session.add(SpaceMember(user_id=user_id, space_id=space_id, role="viewer"))
+        if "roles" in changed_fields:
+            await self.session.execute(delete(UserRole).where(UserRole.user_id == user_id))
+            for role in sorted(set(body["roles"])):
+                self.session.add(UserRole(user_id=user_id, role=role))
+        if changed_fields:
+            await self.changed("policy_updated", actor.subject, subject_id=user_id)
+            event_type = "access.user.changed.v1"
+            event_id = ulid()
+            now = datetime.now(UTC).isoformat()
+            self.session.add(Outbox(id=event_id, event_type=event_type, payload={
+                "specversion": "1.0", "id": event_id, "source": "access", "type": event_type,
+                "time": now, "datacontenttype": "application/json",
+                "data": {"actor": {"type": "user", "id": actor.subject}, "user_id": user_id,
+                         "changed_fields": changed_fields},
+            }))
+            await self.session.flush()
+        return await self.user_data(user)
 
     async def active_user(self, subject: str) -> User:
         user = await self.session.scalar(select(User).where(User.id == subject, User.is_active.is_(True)))

@@ -1,7 +1,9 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from app.domain.policy import ROLES
 
 Role = Literal["admin", "editor", "viewer"]
 Action = Literal["document.read", "document.write", "document.delete", "space.manage",
@@ -15,6 +17,28 @@ class Principal(BaseModel):
     display_name: str
     roles: list[Role]
     spaces: list[str]
+
+
+class User(Principal):
+    created_at: datetime
+
+
+class UserPage(BaseModel):
+    items: list[User]
+    next_cursor: str | None = None
+
+
+class UpdateUserRequest(BaseModel):
+    roles: list[str] = Field(default_factory=list)
+    spaces: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_changes(self):
+        if not self.model_fields_set & {"roles", "spaces"}:
+            raise ValueError("At least one of roles or spaces is required")
+        if not set(self.roles) <= ROLES:
+            raise ValueError("Unknown role")
+        return self
 
 
 class EffectiveScope(BaseModel):
