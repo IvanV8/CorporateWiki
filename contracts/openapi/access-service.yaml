@@ -173,6 +173,69 @@ paths:
               schema: { $ref: "#/components/schemas/Member" }
         "404": { $ref: "#/components/responses/Problem" }
 
+  /v1/users:
+    get:
+      tags: [admin]
+      operationId: access.listUsers
+      summary: Пользователи и их роли (admin)
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string, maxLength: 200 }
+        - name: role
+          in: query
+          schema: { $ref: "#/components/schemas/Role" }
+        - name: space_id
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+        - name: cursor
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Страница пользователей
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserPage" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+
+  /v1/users/{userId}:
+    parameters:
+      - name: userId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [admin]
+      operationId: access.getUser
+      responses:
+        "200":
+          description: Пользователь
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "404": { $ref: "#/components/responses/Problem" }
+    patch:
+      tags: [admin]
+      operationId: access.updateUser
+      summary: Изменить роли и пространства пользователя (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateUserRequest" }
+      responses:
+        "200":
+          description: Обновлён
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "404": { $ref: "#/components/responses/Problem" }
+
   /internal/v1/principals/{userId}/scope:
     parameters:
       - name: userId
@@ -245,6 +308,42 @@ components:
         user_id: { type: string }
         role: { $ref: "#/components/schemas/Role" }
         added_at: { type: string, format: date-time }
+
+    User:
+      type: object
+      required: [id, email, display_name, roles, spaces]
+      properties:
+        id: { type: string }
+        email: { type: string, format: email }
+        display_name: { type: string }
+        roles:
+          type: array
+          items: { $ref: "#/components/schemas/Role" }
+        spaces:
+          type: array
+          items: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    UserPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/User" }
+        next_cursor: { type: string, nullable: true }
+
+    UpdateUserRequest:
+      type: object
+      minProperties: 1
+      properties:
+        roles:
+          type: array
+          items: { $ref: "#/components/schemas/Role" }
+        spaces:
+          type: array
+          items: { type: string }
 
     Principal:
       type: object

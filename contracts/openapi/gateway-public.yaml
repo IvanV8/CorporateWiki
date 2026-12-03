@@ -159,6 +159,16 @@ x-routes:
     upstream: documents
     auth: user
     timeout_ms: 1000
+  - prefix: /v1/folders
+    upstream: documents
+    auth: user
+    roles: { write: [admin], read: [editor, admin] }
+    timeout_ms: 3000
+  - prefix: /v1/users
+    upstream: access
+    auth: user
+    roles: { all: [admin] }
+    timeout_ms: 3000
   - prefix: /v1/search
     upstream: retrieval
     auth: user

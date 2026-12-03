@@ -100,6 +100,12 @@ paths:
         - name: status
           in: query
           schema: { $ref: "#/components/schemas/DocumentStatus" }
+        - name: folder_id
+          in: query
+          schema: { type: string }
+        - name: department
+          in: query
+          schema: { type: string }
         - name: tag
           in: query
           schema: { type: string }
@@ -349,6 +355,77 @@ paths:
                     type: array
                     items: { $ref: "#/components/schemas/DocumentRef" }
 
+  /v1/folders:
+    get:
+      tags: [wiki]
+      operationId: documents.listFolders
+      summary: Папки пространства (дерево)
+      parameters:
+        - name: space_id
+          in: query
+          required: true
+          schema: { type: string }
+        - name: parent_id
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Список папок
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FolderList" }
+        "401": { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [admin]
+      operationId: documents.createFolder
+      summary: Создать папку (admin)
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateFolderRequest" }
+      responses:
+        "201":
+          description: Папка создана
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Folder" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+
+  /v1/folders/{folderId}:
+    parameters:
+      - name: folderId
+        in: path
+        required: true
+        schema: { type: string }
+    patch:
+      tags: [admin]
+      operationId: documents.updateFolder
+      summary: Переименовать/переместить папку (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateFolderRequest" }
+      responses:
+        "200":
+          description: Обновлено
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Folder" }
+        "404": { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [admin]
+      operationId: documents.deleteFolder
+      summary: Удалить пустую папку (admin)
+      responses:
+        "204": { description: Удалено }
+        "409": { $ref: "#/components/responses/Problem" }
+
   /v1/spaces:
     get:
       tags: [wiki]
@@ -493,6 +570,14 @@ components:
         title: { type: string }
         doc_type: { type: string, enum: [policy, instruction, regulation, report, other] }
         status: { $ref: "#/components/schemas/DocumentStatus" }
+        owner:
+          type: object
+          nullable: true
+          properties:
+            id: { type: string }
+            display_name: { type: string }
+        department: { type: string, maxLength: 100 }
+        folder_id: { type: string, nullable: true }
         current_version: { type: integer, minimum: 1 }
         tags:
           type: array
@@ -514,6 +599,41 @@ components:
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
         published_at: { type: string, format: date-time }
+    Folder:
+      type: object
+      required: [id, space_id, name, created_at, updated_at]
+      properties:
+        id: { type: string }
+        space_id: { type: string }
+        name: { type: string, maxLength: 100 }
+        parent_id: { type: string, nullable: true }
+        document_count: { type: integer, minimum: 0 }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    FolderList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Folder" }
+
+    CreateFolderRequest:
+      type: object
+      required: [space_id, name]
+      properties:
+        space_id: { type: string }
+        name: { type: string, minLength: 1, maxLength: 100 }
+        parent_id: { type: string }
+
+    UpdateFolderRequest:
+      type: object
+      minProperties: 1
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        parent_id: { type: string, nullable: true }
+
 
     DocumentVersion:
       type: object
