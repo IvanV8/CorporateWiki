@@ -216,7 +216,7 @@ def create_app(settings=None, redis=None, http=None):
         if request.url.path in {'/healthz', '/readyz', '/metrics'}:
             raise GatewayError(405, 'METHOD_NOT_ALLOWED')
         route = request.state.route
-        if route['upstream'] in {'gateway', 'access', 'none'}:
+        if route['upstream'] in {'gateway', 'none'}:
             raise GatewayError(404, 'NOT_FOUND')
         token, claims = await app.state.access.act(request.state.session, tracing(request))
         policy = route.get('roles', {})
