@@ -37,3 +37,5 @@ deploy/dev-keys/
 ruff-local.exe
 *.exe
 deploy/dev-keys.env
+.probe/
+.venv-rocm/
