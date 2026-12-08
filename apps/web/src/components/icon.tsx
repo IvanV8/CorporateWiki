@@ -4,7 +4,7 @@ import type { CSSProperties } from "react";
 
 // Локальный набор иконок (lucide-static v1.87), лежит в public/icons.
 // Красится через CSS-маску: цвет наследуется от currentColor.
-export const ICON_NAMES = [
+const ICONS = [
   "arrow-left",
   "arrow-right",
   "arrow-up",
@@ -13,6 +13,10 @@ export const ICON_NAMES = [
   "book-open",
   "boxes",
   "braces",
+  "calendar-days",
+  "chart-no-axes-column",
+  "check",
+  "check-check",
   "chevron-down",
   "chevron-left",
   "chevron-right",
@@ -22,6 +26,7 @@ export const ICON_NAMES = [
   "clock-3",
   "compass",
   "copy",
+  "corner-down-right",
   "cpu",
   "database",
   "download",
@@ -31,13 +36,16 @@ export const ICON_NAMES = [
   "files",
   "folder",
   "folder-open",
+  "folder-plus",
   "folders",
   "graduation-cap",
   "history",
   "info",
+  "key-round",
   "landmark",
   "layers",
   "library-big",
+  "list",
   "list-checks",
   "list-filter",
   "loader-circle",
@@ -48,9 +56,16 @@ export const ICON_NAMES = [
   "notebook-text",
   "panel-left",
   "panel-right-close",
+  "pencil",
+  "plane",
+  "play",
+  "plug",
   "plus",
   "radio",
   "refresh-cw",
+  "rocket",
+  "rotate-ccw",
+  "save",
   "scan-search",
   "search",
   "search-x",
@@ -58,6 +73,7 @@ export const ICON_NAMES = [
   "server",
   "settings",
   "shield-check",
+  "sliders-horizontal",
   "sparkles",
   "square",
   "square-check",
@@ -66,11 +82,13 @@ export const ICON_NAMES = [
   "thumbs-up",
   "trash-2",
   "upload",
+  "user-plus",
   "users",
   "workflow",
+  "x",
 ] as const;
 
-export type IconName = (typeof ICON_NAMES)[number];
+export type IconName = (typeof ICONS)[number];
 
 export function Icon({ name, size = 16, className }: { name: IconName; size?: number; className?: string }) {
   const style: CSSProperties = {

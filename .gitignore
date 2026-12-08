@@ -39,3 +39,4 @@ ruff-local.exe
 deploy/dev-keys.env
 .probe/
 .venv-rocm/
+.design-v2/

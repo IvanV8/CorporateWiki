@@ -89,7 +89,7 @@ def main() -> int:
             lines.append(" · ".join(sample) if sample else "_(без текста)_")
             lines.append("")
 
-    target = ROOT / "docs" / "DESIGN-INVENTORY.md"
+    target = Path(sys.argv[2]) if len(sys.argv) > 2 else ROOT / "docs" / "DESIGN-INVENTORY.md"
     target.write_text("\n".join(lines), encoding="utf-8")
     print(f"записано {target} ({len(lines)} строк)")
     print("страницы:", [p.get('name') for p in pages])
