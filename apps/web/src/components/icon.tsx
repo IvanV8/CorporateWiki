@@ -4,6 +4,7 @@ import type { CSSProperties } from "react";
 
 // Локальный набор иконок (lucide-static v1.87), лежит в public/icons.
 // Красится через CSS-маску: цвет наследуется от currentColor.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- Сгенерированный список задаёт тип IconName.
 const ICONS = [
   "arrow-left",
   "arrow-right",

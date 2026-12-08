@@ -8,15 +8,37 @@ import { Citation, citationSchema, DocumentRef, Message, messageSchema, page, re
 import { readSSE } from "@/lib/sse";
 import { date, Empty, ErrorState, More, Skeleton, useResource } from "./ui";
 import { SafeMarkdown } from "./markdown";
+import "./chat.css";
 
 const noAnswerSchema = z.object({ reason: z.string(), suggestions: z.array(z.object({ document_id: z.string(), title: z.string().optional(), slug: z.string().optional() })).optional() });
 type NoAnswer = z.infer<typeof noAnswerSchema>;
 type DisplayMessage = Message & { noAnswer?: NoAnswer };
 function CitationAnswer({ message, refs }: { message: DisplayMessage; refs: DocumentRef[] }) {
   function citationHref(c: Citation) { const ref = refs.find(r => r.document_id === c.document_id); return ref?.accessible && ref.space_id && ref.slug ? wikiLink(ref) + "#" + encodeURIComponent(c.anchor.replace(/^#/, "")) : undefined; }
-  const rendered = message.content.replace(/\[(\d+)\](?!\()/g, (original, index: string) => { const citation = message.citations?.find(c => c.index === Number(index)); const href = citation && citationHref(citation); return href ? `[${index}](${href})` : original; });
+  const rendered = message.content.replace(/\[(\d+)\](?!\()/g, (original, index: string) => { const citation = message.citations?.find(c => c.index === Number(index)); const href = citation && citationHref(citation); return href ? `[\\[${index}\\]](${href})` : original; });
   const noAnswer = message.finish_reason === "no_answer" || message.noAnswer;
-  return <article className={`message ${message.role}`}><p className="speaker">{message.role === "user" ? "Вы" : "ИИ-консультант"} · {date(message.created_at)}</p>{noAnswer ? <div role="status"><h2>В библиотеке нет подтверждённого ответа</h2><p>Попробуйте уточнить вопрос или обратиться к документам ниже.</p>{message.noAnswer?.reason && <p className="meta">Причина: {message.noAnswer.reason}</p>}{refs.filter(ref => message.noAnswer?.suggestions?.some(s => s.document_id === ref.document_id) || message.citations?.some(c => c.document_id === ref.document_id)).map(ref => ref.accessible && ref.slug && ref.space_id ? <Link className="citation" key={ref.document_id} href={wikiLink(ref)}>{ref.title}</Link> : <p key={ref.document_id}>Недоступный источник</p>)}</div> : <SafeMarkdown>{rendered}</SafeMarkdown>}{message.finish_reason === "error" && <p className="negative">Ответ завершился с ошибкой. Показана полученная часть.</p>}{message.finish_reason === "length" && <p className="meta">Достигнут предел длины ответа.</p>}{message.degraded && <p className="meta">Ответ получен в режиме ограниченной доступности поиска.</p>}</article>;
+  return (
+    <article className={`chat-message chat-message-${message.role}`}>
+      <header className="chat-message-header">
+        {message.role === "assistant" && <span className="chat-message-icon"><Icon name="sparkles" size={18} /></span>}
+        <strong>{message.role === "user" ? "Вы" : "ИИ-консультант"}</strong>
+        <time className="meta" dateTime={message.created_at}>{date(message.created_at)}</time>
+      </header>
+      <div className="chat-message-body">
+        {noAnswer ? (
+          <div className="chat-no-answer" role="status">
+            <h2><Icon name="info" size={20} />Недостаточно сведений</h2>
+            <p>В библиотеке нет подтверждённого ответа. Попробуйте уточнить вопрос или обратиться к документам ниже.</p>
+            {message.noAnswer?.reason && <p className="meta">Причина: {message.noAnswer.reason}</p>}
+            {refs.filter(ref => message.noAnswer?.suggestions?.some(s => s.document_id === ref.document_id) || message.citations?.some(c => c.document_id === ref.document_id)).map(ref => ref.accessible && ref.slug && ref.space_id ? <Link className="chat-citation" key={ref.document_id} href={wikiLink(ref)}>{ref.title}</Link> : <p key={ref.document_id}>Недоступный источник</p>)}
+          </div>
+        ) : <SafeMarkdown>{rendered}</SafeMarkdown>}
+        {message.finish_reason === "error" && <p className="negative">Ответ завершился с ошибкой. Показана полученная часть.</p>}
+        {message.finish_reason === "length" && <p className="meta">Достигнут предел длины ответа.</p>}
+        {message.degraded && <p className="meta">Ответ получен в режиме ограниченной доступности поиска.</p>}
+      </div>
+    </article>
+  );
 }
 export function Chat({ id }: { id?: string }) {
   const [cursor, setCursor] = useState(""); const [messageCursor, setMessageCursor] = useState("");
@@ -63,9 +85,114 @@ export function Chat({ id }: { id?: string }) {
     } catch (e) { setError(e); update(m => ({ ...m, finish_reason: "error" })); setStatus("Поток остановлен. Повторно отправьте вопрос при необходимости."); }
     finally { clearTimeout(timeout); setBusy(false); controller.current = null; }
   }
-  return <><header className="page-header"><div><h1>ИИ-консультант</h1><p className="intro">Ответы по документам, доступным вам.</p></div><button onClick={create} disabled={busy}><Icon name="plus" size={16} />Новый диалог</button></header>
-  <div className="chat-grid"><aside className="sessions" id="sessions"><h3>История диалогов</h3><ErrorState error={sessions.error} retry={sessions.retry} />{sessions.loading && <Skeleton />}<nav aria-label="Диалоги" className="session-list">{sessions.data?.items.map(s => <Link key={s.id} href={"/chat/" + encodeURIComponent(s.id)} aria-current={s.id === id ? "page" : undefined}>{s.title || "Без названия"}<span className="meta block">{s.message_count} сообщений · {date(s.updated_at)}</span></Link>)}</nav>{sessions.data?.items.length === 0 && <Empty>Диалогов пока нет.</Empty>}<More cursor={sessions.data?.next_cursor} onClick={setCursor} /></aside>
-  <section className="conversation" aria-label="Текущий диалог">{id ? <><div className="mb-4"><button className="text-button" onClick={remove} disabled={busy}>Удалить диалог</button></div><ErrorState error={history.error} retry={history.retry} />{history.loading ? <Skeleton /> : <><div className="messages" aria-live="polite" aria-relevant="additions text" aria-busy={busy}>{messages.length ? messages.map(m => <CitationAnswer key={m.id} message={m} refs={refs.data?.items || []} />) : <Empty>Задайте первый вопрос по документам.</Empty>}<div ref={end} /></div><More disabled={busy} cursor={history.data?.next_cursor} onClick={setMessageCursor} /></>}</> : <div className="chat-welcome"><Icon name="messages-square" size={20} /><h2>Чем помочь?</h2><p className="intro">Задайте вопрос — ответ найдётся в документах вашей компании.</p></div>}
-  <form className="composer" onSubmit={submit}><label>Ваш вопрос<textarea value={content} maxLength={8000} required disabled={busy || history.loading || !!history.error} onChange={e => setContent(e.target.value)} placeholder="Что вы хотите узнать?" /></label><div className="composer-actions"><button disabled={busy || !content.trim() || history.loading || !!history.error}><Icon name="send" size={16} />{id ? "Отправить" : "Начать диалог"}</button>{busy && <button className="secondary" type="button" onClick={() => controller.current?.abort()}>Остановить</button>}</div></form><p role="status" className="meta mt-3">{status}</p><ErrorState error={error} retry={() => { setError(undefined); if (!busy) history.retry(); }} /></section>
-  <aside className="sources-rail"><h3>Источники</h3><ErrorState error={refs.error} retry={refs.retry} />{sources?.citations?.length ? sources.citations.map(c => { const ref = refs.data?.items.find(r => r.document_id === c.document_id); const href = ref?.accessible && ref.space_id && ref.slug ? wikiLink(ref) + "#" + encodeURIComponent(c.anchor.replace(/^#/, "")) : undefined; const body = <><span className="source-title"><Icon name="file-text" size={16} />[{c.index}] {href ? ref?.title || c.title : refs.loading ? "Проверяем источник…" : "Источник недоступен"}</span>{href && <><span className="meta block">{c.heading_path || "Раздел не указан"}</span><span className="meta block">Версия не указана · {c.page_from ? "стр. " + c.page_from : "Страница не указана"}</span></>}</>; return href ? <Link className="source-card" key={c.index} href={href}>{body}</Link> : <div className="source-card" key={c.index}>{body}</div>; }) : <Empty>{sources?.finish_reason === "no_answer" ? "Нет подходящих источников в доступных документах." : busy ? "Подбираю источники…" : "Источники ответа появятся здесь."}</Empty>}</aside></div></>;
+  return (
+    <div className="chat-workspace">
+      <section className="chat-conversation" aria-label="Текущий диалог">
+        <header className="chat-heading">
+          <div>
+            <h1>ИИ-консультант</h1>
+            <p className="meta">Ответы по документам, доступным вам.</p>
+          </div>
+          <div className="chat-heading-actions">
+            <button className="secondary" onClick={create} disabled={busy}><Icon name="plus" />Новый диалог</button>
+            {id && <button className="text-button chat-delete" onClick={remove} disabled={busy} title="Удалить диалог" aria-label="Удалить диалог"><Icon name="trash-2" /></button>}
+          </div>
+        </header>
+        <div className="chat-thread">
+          {id ? (
+            <>
+              <ErrorState error={history.error} retry={history.retry} />
+              {history.loading ? <Skeleton /> : (
+                <>
+                  <div className="chat-messages" aria-live="polite" aria-relevant="additions text" aria-busy={busy}>
+                    {messages.length ? messages.map(m => <CitationAnswer key={m.id} message={m} refs={refs.data?.items || []} />) : <Empty>Задайте первый вопрос по документам.</Empty>}
+                    <div ref={end} />
+                  </div>
+                  <More disabled={busy} cursor={history.data?.next_cursor} onClick={setMessageCursor} />
+                </>
+              )}
+            </>
+          ) : (
+            <div className="chat-start">
+              <span className="chat-start-icon"><Icon name="messages-square" size={24} /></span>
+              <h2>Чем помочь?</h2>
+              <p className="intro">Задайте вопрос — ответ найдётся в документах вашей компании.</p>
+            </div>
+          )}
+        </div>
+        <div className="chat-input-area">
+          <p role="status" className={`meta chat-stream-status${status ? " has-status" : ""}`}>{busy && status && <Icon name="loader-circle" />}{status}</p>
+          <form className={id ? "chat-composer" : "chat-composer chat-composer-new"} onSubmit={submit}>
+            <label>
+              <span className="sr-only">Ваш вопрос</span>
+              <textarea rows={1} value={content} maxLength={8000} required disabled={busy || history.loading || !!history.error} onChange={e => setContent(e.target.value)} placeholder={messages.length ? "Задайте уточняющий вопрос…" : "Что вы хотите узнать?"} />
+            </label>
+            <div className="chat-composer-actions">
+              <button disabled={busy || !content.trim() || history.loading || !!history.error} className={id ? "chat-send" : undefined} title={id ? "Отправить" : undefined}>
+                <Icon name="arrow-up" size={18} />
+                <span className={id ? "sr-only" : undefined}>{id ? "Отправить" : "Начать диалог"}</span>
+              </button>
+              {busy && <button className="secondary" type="button" onClick={() => controller.current?.abort()}>Остановить</button>}
+            </div>
+          </form>
+          <ErrorState error={error} retry={() => { setError(undefined); if (!busy) history.retry(); }} />
+        </div>
+      </section>
+      <aside className="chat-context" aria-label="Контекст диалога">
+        <section className="chat-context-panel">
+          <h2>Источники</h2>
+          <ErrorState error={refs.error} retry={refs.retry} />
+          {sources?.citations?.length ? (
+            <ul className="chat-source-list">
+              {sources.citations.map(c => {
+                const ref = refs.data?.items.find(r => r.document_id === c.document_id);
+                const href = ref?.accessible && ref.space_id && ref.slug ? wikiLink(ref) + "#" + encodeURIComponent(c.anchor.replace(/^#/, "")) : undefined;
+                const body = (
+                  <>
+                    <span className="chat-source-title">
+                      <span className="chat-source-index">[{c.index}]</span>
+                      <span>{href ? ref?.title || c.title : refs.loading ? "Проверяем источник…" : "Источник недоступен"}</span>
+                    </span>
+                    {href && (
+                      <span className="chat-source-meta">
+                        <span>{c.heading_path || "Раздел не указан"}</span>
+                        <span className="meta">Версия не указана · {c.page_from ? "стр. " + c.page_from : "Страница не указана"}</span>
+                      </span>
+                    )}
+                  </>
+                );
+                return (
+                  <li className="chat-source" key={c.index}>
+                    {href ? <Link className="chat-source-link" href={href}>{body}</Link> : body}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : sources?.finish_reason === "no_answer" ? (
+            <div className="chat-sources-empty">
+              <Icon name="search-x" size={28} />
+              <h3>Нет подходящих источников</h3>
+              <p>В доступных документах не найдено подтверждения.</p>
+            </div>
+          ) : <Empty>{busy ? "Подбираю источники…" : "Источники ответа появятся здесь."}</Empty>}
+        </section>
+        <section className="chat-context-panel" id="sessions">
+          <h2>История диалогов</h2>
+          <ErrorState error={sessions.error} retry={sessions.retry} />
+          {sessions.loading && <Skeleton />}
+          <nav aria-label="Диалоги" className="chat-session-list">
+            {sessions.data?.items.map(s => (
+              <Link key={s.id} href={"/chat/" + encodeURIComponent(s.id)} aria-current={s.id === id ? "page" : undefined}>
+                <Icon name="message-square" />
+                <span>{s.title || "Без названия"}<span className="meta block">{s.message_count} сообщений · {date(s.updated_at)}</span></span>
+                <Icon name="chevron-right" size={14} />
+              </Link>
+            ))}
+          </nav>
+          {sessions.data?.items.length === 0 && <Empty>Диалогов пока нет.</Empty>}
+          <More cursor={sessions.data?.next_cursor} onClick={setCursor} />
+        </section>
+      </aside>
+    </div>
+  );
 }

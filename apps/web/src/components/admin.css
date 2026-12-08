@@ -1,0 +1,356 @@
+.admin-filters {
+  display: grid;
+  align-items: end;
+  gap: 12px;
+}
+
+.toolbar.admin-toolbar {
+  margin: 0 0 16px;
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--panel-radius);
+}
+
+.admin-filters > *,
+.admin-rail > *,
+.admin-split > * {
+  min-width: 0;
+}
+
+.admin-filters > button {
+  justify-self: start;
+}
+
+.admin-toolbar .admin-filter-search {
+  flex: 2;
+}
+
+.admin-table-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 16px;
+}
+
+.admin-table-title h2 {
+  margin: 0;
+}
+
+.admin-records {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+.admin-records .table-frame {
+  margin-bottom: 0;
+}
+
+.admin-records .table-frame .empty {
+  margin: 0;
+  padding-inline: 16px;
+}
+
+.admin-records :is(td, th):first-child {
+  min-width: 140px;
+}
+
+.admin-records tbody th {
+  color: var(--ink);
+  font-size: var(--type-body);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.admin-records tbody tr:last-child th {
+  border-bottom: 0;
+}
+
+.admin-records td > .text-button {
+  min-height: 28px;
+  text-align: start;
+}
+
+.admin-table-row-active {
+  background: var(--tint);
+}
+
+.admin-table-row-active .text-button {
+  color: var(--link);
+}
+
+.admin-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  margin-top: 16px;
+}
+
+.admin-pagination .more {
+  margin: 0;
+}
+
+.admin-pagination > div,
+.admin-inline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.folder-rail.panel {
+  align-self: start;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  padding: 16px;
+}
+
+.folder-rail.panel [aria-pressed=true] {
+  background: var(--tint);
+  color: var(--link);
+}
+
+.admin-upload > summary {
+  list-style: none;
+}
+
+.admin-upload > summary::-webkit-details-marker {
+  display: none;
+}
+
+.admin-upload .admin-upload-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.admin-upload-summary .admin-upload-chevron {
+  margin-left: auto;
+}
+
+.admin-upload[open] .admin-upload-chevron {
+  transform: rotate(180deg);
+}
+
+.admin-upload .dropzone {
+  background: var(--stripe);
+  border-color: var(--border);
+}
+
+.admin-split {
+  align-items: start;
+  gap: 16px;
+}
+
+.admin-rail {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+}
+
+.admin-rail :is(h2, h3) {
+  font-size: 18px;
+}
+
+.admin-rail :is(.detail-grid, .rag-metadata) {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.admin-rail .markdown {
+  overflow-wrap: anywhere;
+}
+
+.panel.admin-processing {
+  margin: 0 0 16px;
+}
+
+.admin-document-versions [aria-pressed=true] {
+  background: var(--tint);
+  color: var(--link);
+}
+
+.admin-audit-detail {
+  scroll-margin-top: 16px;
+}
+
+.admin-audit-detail pre {
+  margin: 16px 0 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--stripe);
+}
+
+.admin-audit-detail .section-heading {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.admin-audit-filters > p {
+  margin: 0;
+}
+
+.admin-audit-filters > .admin-filters {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.rag-search-fields {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(84px, .5fr) auto;
+}
+
+.rag-search-fields textarea {
+  min-height: 44px;
+}
+
+.rag-results .rag-hit {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  padding: 16px;
+  margin-top: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--stripe);
+}
+
+.rag-hit.rag-hit-lead {
+  background: var(--tint);
+}
+
+.rag-hit-rank {
+  color: var(--link);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.rag-hit .rag-hit-title {
+  margin: 0 0 4px;
+}
+
+.rag-metadata.rag-hit-metadata {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 144px), 1fr));
+  gap: 12px;
+  margin-top: 12px;
+  margin-bottom: 12px;
+}
+
+.rag-hit .score-values {
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.rag-hit .score-values span {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  padding: 2px 8px;
+  color: var(--muted-small);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.rag-hit .score-values span strong {
+  color: var(--ink);
+}
+
+.rag-preview-quote {
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+}
+
+.rag-preview-quote h3 {
+  margin-bottom: 8px;
+  color: var(--link);
+  overflow-wrap: anywhere;
+}
+
+.admin-user-roles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.admin-user-roles .status {
+  background: var(--stripe);
+  color: var(--ink);
+}
+
+.admin-user-roles .status[data-role=admin] {
+  background: var(--lilac);
+  color: var(--violet);
+}
+
+.admin-user-roles .status[data-role=editor] {
+  background: var(--ice);
+  color: var(--blue);
+}
+
+.admin-user-summary {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--stripe);
+}
+
+.planned-state.admin-planned-state {
+  padding: 24px;
+  text-align: start;
+}
+
+.admin-planned-icon {
+  color: var(--link);
+  margin: 0 0 12px;
+}
+
+.admin-planned-state p {
+  margin: 0 0 20px;
+}
+
+.admin-training-preview img {
+  display: block;
+  width: 100%;
+  max-width: 344px;
+  height: auto;
+}
+
+.admin-training-preview figcaption {
+  margin-top: 8px;
+}
+
+@media (max-width: 1300px) {
+  .rag-search-fields {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .rag-search-fields label:first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 900px) {
+  .admin-audit-filters > .admin-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .rag-search-fields,
+  .admin-audit-filters > .admin-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin-records td > .text-button {
+    min-height: 44px;
+  }
+}
