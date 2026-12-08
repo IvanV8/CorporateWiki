@@ -47,7 +47,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
             <div className="brand-row">
               <Link href="/wiki" className="brand">
                 <span className="brand-logo" aria-hidden="true" />
-                <span>Север<small>Рабочее пространство</small></span>
+                <span>Viipuri Arch<small>Рабочее пространство</small></span>
               </Link>
               <button className="text-button menu-toggle" aria-label="Меню навигации" aria-expanded={menu} aria-controls="workspace-navigation" onClick={() => setMenu(!menu)}>
                 <Icon name="panel-left" size={20} />
