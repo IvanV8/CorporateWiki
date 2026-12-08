@@ -237,6 +237,8 @@ services:
       INGEST_URL: http://ingest:8085
       MODELS_URL: http://models:8086
       AUDIT_URL: http://audit:8087
+      DATASET_URL: http://dataset:8088
+      TRAINING_URL: http://training:8089
     ports:
       - "8080:8080"
     depends_on:

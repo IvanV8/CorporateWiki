@@ -284,11 +284,11 @@ components:
         question: { type: string, maxLength: 2000 }
         reference_answer: { type: string, maxLength: 8000 }
         bad_answer: { type: string, nullable: true }
-        source_document: { type: string }
-        source_version: { type: string }
-        source_url: { type: string }
-        category: { type: string }
-        department: { type: string }
+        source_document: { type: string, nullable: true }
+        source_version: { type: string, nullable: true }
+        source_url: { type: string, nullable: true }
+        category: { type: string, nullable: true }
+        department: { type: string, nullable: true }
         author: { type: string }
         status: { type: string, enum: [draft, pending, approved, rejected] }
         reviewed_by: { type: string, nullable: true }
