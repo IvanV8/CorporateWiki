@@ -1,0 +1,255 @@
+openapi: 3.1.0
+info:
+  title: Training Service
+  version: 0.1.0
+  description: |
+    Задания дообучения (SFT / LoRA / QLoRA) на одобренных примерах из dataset-сервиса.
+    В dev-контуре тренер работает в mock-режиме: шаги и метрики имитируются,
+    но модель состояний, прогресс и журнал — настоящие. Поле `mock` в задании
+    явно показывает режим.
+servers:
+  - url: https://consultant.corp.local
+tags:
+  - name: training
+
+paths:
+  /healthz:
+    get:
+      operationId: training.healthz
+      security: []
+      responses: { "200": { description: Жив } }
+  /readyz:
+    get:
+      operationId: training.readyz
+      security: []
+      responses:
+        "200": { description: Готов }
+        "503": { description: Не готов }
+
+  /v1/training/jobs:
+    get:
+      tags: [training]
+      operationId: training.listJobs
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [queued, running, succeeded, failed, cancelled] } }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Страница заданий
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JobPage" }
+    post:
+      tags: [training]
+      operationId: training.createJob
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateJobRequest" }
+      responses:
+        "201":
+          description: Задание создано и поставлено в очередь
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        "422": { $ref: "#/components/responses/Problem" }
+
+  /v1/training/jobs/{jobId}:
+    parameters: [{ $ref: "#/components/parameters/JobId" }]
+    get:
+      tags: [training]
+      operationId: training.getJob
+      responses:
+        "200":
+          description: Задание
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /v1/training/jobs/{jobId}:cancel:
+    parameters: [{ $ref: "#/components/parameters/JobId" }]
+    post:
+      tags: [training]
+      operationId: training.cancelJob
+      responses:
+        "200":
+          description: Отменено
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        "409": { $ref: "#/components/responses/Problem" }
+
+  /v1/training/jobs/{jobId}/events:
+    parameters: [{ $ref: "#/components/parameters/JobId" }]
+    get:
+      tags: [training]
+      operationId: training.streamJob
+      summary: SSE-поток прогресса и журнала
+      responses:
+        "200":
+          description: |
+            `text/event-stream`: события `progress` (шаг, эпоха, loss, val_loss, gpu_mem),
+            `log` (строка журнала) и `done` (финальный статус).
+          content:
+            text/event-stream:
+              schema: { type: string }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /v1/training/meta:
+    get:
+      tags: [training]
+      operationId: training.getMeta
+      summary: Справочник базовых моделей и ограничений конфигурации
+      responses:
+        "200":
+          description: Метаданные
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TrainingMeta" }
+
+components:
+  securitySchemes:
+    actToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    JobId:
+      name: jobId
+      in: path
+      required: true
+      schema: { type: string }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, format: uuid }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    Cursor:
+      name: cursor
+      in: query
+      schema: { type: string }
+
+  responses:
+    Problem:
+      description: Ошибка в формате RFC 7807
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        code: { type: string }
+        detail: { type: string }
+        trace_id: { type: string }
+
+    Hyperparams:
+      type: object
+      properties:
+        learning_rate: { type: number, minimum: 0.000001, maximum: 0.01, default: 0.0002 }
+        epochs: { type: integer, minimum: 1, maximum: 20, default: 3 }
+        batch_size: { type: integer, minimum: 1, maximum: 16, default: 1 }
+        lora_r: { type: integer, minimum: 4, maximum: 128, default: 16 }
+        max_seq_length: { type: integer, minimum: 128, maximum: 4096, default: 512 }
+        gradient_checkpointing: { type: boolean, default: true }
+
+    Job:
+      type: object
+      required: [id, dataset_id, base_model, method, status, progress, hyperparams, mock, created_at]
+      properties:
+        id: { type: string }
+        dataset_id: { type: string }
+        dataset_version: { type: integer }
+        base_model: { type: string }
+        method: { type: string, enum: [sft, lora, qlora] }
+        status: { type: string, enum: [queued, running, succeeded, failed, cancelled] }
+        progress:
+          type: object
+          properties:
+            step: { type: integer, minimum: 0 }
+            total_steps: { type: integer, minimum: 0 }
+            epoch: { type: number, minimum: 0 }
+            loss: { type: number, nullable: true }
+            val_loss: { type: number, nullable: true }
+            gpu_mem_gb: { type: number, nullable: true }
+        hyperparams: { $ref: "#/components/schemas/Hyperparams" }
+        examples_used: { type: integer }
+        artifact_uri: { type: string, nullable: true }
+        mock: { type: boolean, description: Имитация обучения (dev-контур) }
+        error: { type: string, nullable: true }
+        created_by: { type: string }
+        created_at: { type: string, format: date-time }
+        started_at: { type: string, format: date-time, nullable: true }
+        finished_at: { type: string, format: date-time, nullable: true }
+        log:
+          type: array
+          items: { $ref: "#/components/schemas/LogEntry" }
+
+    JobPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Job" }
+        next_cursor: { type: string, nullable: true }
+
+    LogEntry:
+      type: object
+      required: [at, message]
+      properties:
+        at: { type: string, format: date-time }
+        level: { type: string, enum: [info, warn, error] }
+        message: { type: string }
+
+    CreateJobRequest:
+      type: object
+      required: [dataset_id, base_model, method]
+      properties:
+        dataset_id: { type: string }
+        base_model: { type: string, example: Qwen/Qwen2.5-7B-Instruct }
+        method: { type: string, enum: [sft, lora, qlora] }
+        hyperparams: { $ref: "#/components/schemas/Hyperparams" }
+        note: { type: string, maxLength: 1000 }
+
+    TrainingMeta:
+      type: object
+      required: [base_models, methods]
+      properties:
+        base_models:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              label: { type: string }
+              params_b: { type: number }
+              recommended_method: { type: string, enum: [sft, lora, qlora] }
+        methods:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string, enum: [sft, lora, qlora] }
+              label: { type: string }
+              description: { type: string }
+        gpu:
+          type: object
+          properties:
+            name: { type: string }
+            memory_gb: { type: number }
+            available: { type: boolean }

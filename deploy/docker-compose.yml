@@ -308,6 +308,45 @@ services:
       gateway:
         condition: service_started
 
+  dataset:
+    build:
+      context: ../services/dataset
+    env_file:
+      - ./dev-keys.env
+    environment:
+      ENV: dev
+      AUTH_DEV_MODE: true
+      DATABASE_URL: postgresql+asyncpg://consultant:consultant@postgres:5432/dataset
+      NATS_URL: nats://nats:4222
+      NATS_STREAM: CONSULTANT
+    ports:
+      - 8088:8088
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
+
+  training:
+    build:
+      context: ../services/training
+    env_file:
+      - ./dev-keys.env
+    environment:
+      ENV: dev
+      AUTH_DEV_MODE: true
+      DATABASE_URL: postgresql+asyncpg://consultant:consultant@postgres:5432/training
+      DATASET_URL: http://dataset:8088
+      NATS_URL: nats://nats:4222
+      NATS_STREAM: CONSULTANT
+    ports:
+      - 8089:8089
+    depends_on:
+      postgres:
+        condition: service_healthy
+      dataset:
+        condition: service_started
+
 volumes:
   pgdata:
   redisdata:

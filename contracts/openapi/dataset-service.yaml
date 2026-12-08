@@ -1,0 +1,388 @@
+openapi: 3.1.0
+info:
+  title: Dataset Service
+  version: 0.1.0
+  description: |
+    Наборы примеров «вопрос → эталонный ответ» для дообучения.
+    Примеры проходят статусы draft → pending → approved | rejected.
+    В обучение попадают только approved.
+servers:
+  - url: https://consultant.corp.local
+tags:
+  - name: datasets
+  - name: examples
+  - name: import
+
+paths:
+  /healthz:
+    get:
+      operationId: dataset.healthz
+      security: []
+      responses: { "200": { description: Жив } }
+  /readyz:
+    get:
+      operationId: dataset.readyz
+      security: []
+      responses:
+        "200": { description: Готов }
+        "503": { description: Не готов }
+
+  /v1/datasets:
+    get:
+      tags: [datasets]
+      operationId: dataset.listDatasets
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [draft, ready, archived] } }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Страница наборов
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DatasetPage" }
+        "401": { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [datasets]
+      operationId: dataset.createDataset
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateDatasetRequest" }
+      responses:
+        "201":
+          description: Создан
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Dataset" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+
+  /v1/datasets/{datasetId}:
+    parameters: [{ $ref: "#/components/parameters/DatasetId" }]
+    get:
+      tags: [datasets]
+      operationId: dataset.getDataset
+      responses:
+        "200":
+          description: Набор
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Dataset" }
+        "404": { $ref: "#/components/responses/Problem" }
+    patch:
+      tags: [datasets]
+      operationId: dataset.updateDataset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateDatasetRequest" }
+      responses:
+        "200":
+          description: Обновлён
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Dataset" }
+        "404": { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [datasets]
+      operationId: dataset.deleteDataset
+      responses:
+        "204": { description: Удалён }
+        "409": { $ref: "#/components/responses/Problem" }
+
+  /v1/datasets/{datasetId}/examples:
+    parameters: [{ $ref: "#/components/parameters/DatasetId" }]
+    get:
+      tags: [examples]
+      operationId: dataset.listExamples
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [draft, pending, approved, rejected] } }
+        - { name: q, in: query, schema: { type: string, maxLength: 200 } }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Страница примеров
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExamplePage" }
+    post:
+      tags: [examples]
+      operationId: dataset.createExample
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateExampleRequest" }
+      responses:
+        "201":
+          description: Создан (статус draft)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Example" }
+        "409": { $ref: "#/components/responses/Problem" }
+
+  /v1/examples/{exampleId}:
+    parameters: [{ $ref: "#/components/parameters/ExampleId" }]
+    get:
+      tags: [examples]
+      operationId: dataset.getExample
+      responses:
+        "200":
+          description: Пример
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Example" }
+        "404": { $ref: "#/components/responses/Problem" }
+    patch:
+      tags: [examples]
+      operationId: dataset.updateExample
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateExampleRequest" }
+      responses:
+        "200":
+          description: Обновлён
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Example" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [examples]
+      operationId: dataset.deleteExample
+      responses:
+        "204": { description: Удалён }
+
+  /v1/datasets/{datasetId}/import:preview:
+    parameters: [{ $ref: "#/components/parameters/DatasetId" }]
+    post:
+      tags: [import]
+      operationId: dataset.previewImport
+      summary: Разобрать файл и предложить сопоставление колонок
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ImportRequest" }
+      responses:
+        "200":
+          description: Предпросмотр
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ImportPreview" }
+        "422": { $ref: "#/components/responses/Problem" }
+
+  /v1/datasets/{datasetId}/import:
+    parameters: [{ $ref: "#/components/parameters/DatasetId" }]
+    post:
+      tags: [import]
+      operationId: dataset.importExamples
+      summary: Создать примеры-черновики из файла
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ImportRequest" }
+      responses:
+        "202":
+          description: Импорт принят
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ImportResult" }
+        "422": { $ref: "#/components/responses/Problem" }
+
+components:
+  securitySchemes:
+    actToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    DatasetId:
+      name: datasetId
+      in: path
+      required: true
+      schema: { type: string }
+    ExampleId:
+      name: exampleId
+      in: path
+      required: true
+      schema: { type: string }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, format: uuid }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+    Cursor:
+      name: cursor
+      in: query
+      schema: { type: string }
+
+  responses:
+    Problem:
+      description: Ошибка в формате RFC 7807
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        code: { type: string }
+        detail: { type: string }
+        trace_id: { type: string }
+
+    Dataset:
+      type: object
+      required: [id, name, status, version, examples_total, examples_approved, created_at, updated_at]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        description: { type: string }
+        status: { type: string, enum: [draft, ready, archived] }
+        version: { type: integer, minimum: 1 }
+        examples_total: { type: integer, minimum: 0 }
+        examples_pending: { type: integer, minimum: 0 }
+        examples_approved: { type: integer, minimum: 0 }
+        created_by: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    DatasetPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Dataset" }
+        next_cursor: { type: string, nullable: true }
+
+    Example:
+      type: object
+      required: [id, dataset_id, question, reference_answer, status, created_at, updated_at]
+      properties:
+        id: { type: string }
+        dataset_id: { type: string }
+        question: { type: string, maxLength: 2000 }
+        reference_answer: { type: string, maxLength: 8000 }
+        bad_answer: { type: string, nullable: true }
+        source_document: { type: string }
+        source_version: { type: string }
+        source_url: { type: string }
+        category: { type: string }
+        department: { type: string }
+        author: { type: string }
+        status: { type: string, enum: [draft, pending, approved, rejected] }
+        reviewed_by: { type: string, nullable: true }
+        reviewed_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    ExamplePage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Example" }
+        next_cursor: { type: string, nullable: true }
+
+    CreateDatasetRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, maxLength: 2000 }
+
+    UpdateDatasetRequest:
+      type: object
+      minProperties: 1
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, maxLength: 2000 }
+        status: { type: string, enum: [draft, ready, archived] }
+
+    CreateExampleRequest:
+      type: object
+      required: [question, reference_answer]
+      properties:
+        question: { type: string, minLength: 1, maxLength: 2000 }
+        reference_answer: { type: string, minLength: 1, maxLength: 8000 }
+        bad_answer: { type: string, maxLength: 8000 }
+        source_document: { type: string, maxLength: 300 }
+        source_version: { type: string, maxLength: 50 }
+        source_url: { type: string, maxLength: 500 }
+        category: { type: string, maxLength: 100 }
+        department: { type: string, maxLength: 100 }
+
+    UpdateExampleRequest:
+      type: object
+      minProperties: 1
+      properties:
+        question: { type: string, minLength: 1, maxLength: 2000 }
+        reference_answer: { type: string, minLength: 1, maxLength: 8000 }
+        bad_answer: { type: string, maxLength: 8000 }
+        source_document: { type: string, maxLength: 300 }
+        source_version: { type: string, maxLength: 50 }
+        source_url: { type: string, maxLength: 500 }
+        category: { type: string, maxLength: 100 }
+        department: { type: string, maxLength: 100 }
+        status: { type: string, enum: [draft, pending, approved, rejected] }
+
+    ImportRequest:
+      type: object
+      required: [format, content_base64]
+      properties:
+        format: { type: string, enum: [csv, xlsx, jsonl] }
+        content_base64: { type: string, contentEncoding: base64, maxLength: 14000000 }
+        mapping:
+          type: object
+          description: "Соответствие колонок файла полям примера; по умолчанию — по именам"
+          additionalProperties: { type: string }
+
+    ImportPreview:
+      type: object
+      required: [columns, total_rows, sample, suggested_mapping]
+      properties:
+        columns:
+          type: array
+          items: { type: string }
+        total_rows: { type: integer, minimum: 0 }
+        sample:
+          type: array
+          items: { type: object, additionalProperties: true }
+        suggested_mapping:
+          type: object
+          additionalProperties: { type: string }
+
+    ImportResult:
+      type: object
+      required: [created, skipped, errors]
+      properties:
+        created: { type: integer, minimum: 0 }
+        skipped: { type: integer, minimum: 0 }
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              row: { type: integer }
+              message: { type: string }

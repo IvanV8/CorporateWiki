@@ -216,6 +216,22 @@ x-routes:
     auth: user
     roles: { write: [admin], read: [editor, admin] }
     timeout_ms: 3000
+  - prefix: /v1/datasets
+    upstream: dataset
+    auth: user
+    roles: { all: [editor, admin] }
+    timeout_ms: 5000
+  - prefix: /v1/examples
+    upstream: dataset
+    auth: user
+    roles: { all: [editor, admin] }
+    timeout_ms: 5000
+  - prefix: /v1/training
+    upstream: training
+    auth: user
+    roles: { all: [editor, admin] }
+    streaming: true
+    timeout_ms: 30000
   - prefix: /v1/users
     upstream: access
     auth: user
