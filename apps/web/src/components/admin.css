@@ -354,3 +354,17 @@
     min-height: 44px;
   }
 }
+
+/* --- Фаза C: датасеты и обучение --- */
+.form-grid { display: grid; gap: 12px; }
+.form-grid-3 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; background: var(--hover); color: var(--secondary); font-size: 12px; white-space: nowrap; }
+.progress { height: 8px; border-radius: 999px; background: var(--border); overflow: hidden; margin: 8px 0 16px; }
+.progress > span { display: block; height: 100%; background: var(--accent); transition: width 200ms ease; }
+.metric-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin: 0; }
+.metric-grid div { padding: 12px; border: 1px solid var(--border); border-radius: var(--panel-radius); background: var(--surface); }
+.metric-grid dt { color: var(--secondary); font-size: 12px; margin-bottom: 4px; }
+.metric-grid dd { margin: 0; font-size: 16px; font-weight: 600; }
+.log-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 320px; overflow: auto; }
+.log-list li { padding: 6px 0; border-bottom: 1px solid var(--border); }
+.log-list li:last-child { border-bottom: 0; }

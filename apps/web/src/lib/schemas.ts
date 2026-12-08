@@ -31,3 +31,54 @@ export const searchHitSchema = z.object({
   page_from: z.number().optional(), page_to: z.number().optional(),
 });
 export const searchResponseSchema = z.object({ results: z.array(searchHitSchema), total_candidates: z.number(), timings: z.object({ total_ms: z.number() }) });
+
+// --- Фаза C: датасеты и обучение ---
+export const datasetStatusSchema = z.enum(["draft", "ready", "archived"]);
+export const exampleStatusSchema = z.enum(["draft", "pending", "approved", "rejected"]);
+export const datasetSchema = z.object({
+  id: z.string(), name: z.string(), description: z.string().optional(), status: datasetStatusSchema,
+  version: z.number(), examples_total: z.number(), examples_pending: z.number(),
+  examples_approved: z.number(), created_by: z.string().optional(),
+  created_at: z.string(), updated_at: z.string(),
+});
+export const exampleSchema = z.object({
+  id: z.string(), dataset_id: z.string(), question: z.string(), reference_answer: z.string(),
+  bad_answer: z.string().nullish(), source_document: z.string().nullish(), source_version: z.string().nullish(),
+  source_url: z.string().nullish(), category: z.string().nullish(), department: z.string().nullish(),
+  author: z.string(), status: exampleStatusSchema, reviewed_by: z.string().nullish(),
+  reviewed_at: z.string().nullish(), created_at: z.string(), updated_at: z.string(),
+});
+export const importPreviewSchema = z.object({
+  columns: z.array(z.string()), total_rows: z.number(), sample: z.array(z.record(z.unknown())),
+  suggested_mapping: z.record(z.string()),
+});
+export const importResultSchema = z.object({
+  created: z.number(), skipped: z.number(),
+  errors: z.array(z.object({ row: z.number(), message: z.string() })),
+});
+export const trainingJobSchema = z.object({
+  id: z.string(), dataset_id: z.string(), dataset_version: z.number().optional(),
+  base_model: z.string(), method: z.enum(["sft", "lora", "qlora"]),
+  status: z.enum(["queued", "running", "succeeded", "failed", "cancelled"]),
+  progress: z.object({
+    step: z.number(), total_steps: z.number(), epoch: z.number(),
+    loss: z.number().nullish(), val_loss: z.number().nullish(), gpu_mem_gb: z.number().nullish(),
+  }),
+  hyperparams: z.record(z.unknown()).optional(), examples_used: z.number().optional(),
+  artifact_uri: z.string().nullish(), mock: z.boolean(), error: z.string().nullish(),
+  created_at: z.string(), started_at: z.string().nullish(), finished_at: z.string().nullish(),
+  log: z.array(z.object({ at: z.string(), level: z.string().optional(), message: z.string() })).optional(),
+});
+export const trainingMetaSchema = z.object({
+  base_models: z.array(z.object({ id: z.string(), label: z.string(), params_b: z.number(), recommended_method: z.string() })),
+  methods: z.array(z.object({ id: z.string(), label: z.string(), description: z.string().optional() })),
+  gpu: z.object({ name: z.string(), memory_gb: z.number(), available: z.boolean() }).optional(),
+});
+export const datasetPage = page(datasetSchema);
+export const examplePage = page(exampleSchema);
+export const trainingJobPage = page(trainingJobSchema);
+export type Dataset = z.infer<typeof datasetSchema>;
+export type Example = z.infer<typeof exampleSchema>;
+export type TrainingJob = z.infer<typeof trainingJobSchema>;
+export type ImportPreview = z.infer<typeof importPreviewSchema>;
+export type TrainingMeta = z.infer<typeof trainingMetaSchema>;
