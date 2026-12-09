@@ -14,6 +14,7 @@ from sqlalchemy import select
 from starlette.exceptions import HTTPException
 
 from app.api.routes import router
+from app.api.worker import router as worker_router
 from app.clients.dataset import DatasetClient, DatasetReader
 from app.config import Settings, get_settings
 from app.db.models import Job
@@ -63,12 +64,14 @@ def create_app(settings: Settings | None = None, sessions=None, dataset: Dataset
         try:
             async with httpx.AsyncClient(timeout=5.0, trust_env=False) as http:
                 state.dataset = dataset if dataset is not None else DatasetClient(http, settings.dataset_url)
-                trainer = Trainer(
-                    state.sessions, step_interval=settings.training_step_interval,
-                    gpu_memory_gb=settings.gpu_memory_gb,
-                )
-                state.trainer_task = asyncio.create_task(trainer.run(), name="training-trainer")
-                tasks.append(state.trainer_task)
+                state.trainer_task = None
+                if settings.trainer_mode == "mock":
+                    trainer = Trainer(
+                        state.sessions, step_interval=settings.training_step_interval,
+                        gpu_memory_gb=settings.gpu_memory_gb,
+                    )
+                    state.trainer_task = asyncio.create_task(trainer.run(), name="training-trainer")
+                    tasks.append(state.trainer_task)
                 state.outbox = None
                 state.outbox_task = None
                 if settings.events_enabled:
@@ -90,6 +93,7 @@ def create_app(settings: Settings | None = None, sessions=None, dataset: Dataset
     app.state.sessions = sessions
     app.state.dataset = dataset
     app.include_router(router)
+    app.include_router(worker_router)
 
     @app.middleware("http")
     async def observe(request: Request, call_next):
@@ -137,7 +141,7 @@ def create_app(settings: Settings | None = None, sessions=None, dataset: Dataset
             async with asyncio.timeout(3):
                 async with state.sessions() as db:
                     await db.execute(select(Job.id).limit(1))
-                if state.trainer_task.done():
+                if settings.trainer_mode == "mock" and state.trainer_task.done():
                     raise RuntimeError("Trainer is unavailable")
                 if settings.events_enabled and (state.outbox_task.done() or not state.outbox.ready):
                     raise RuntimeError("Outbox relay is unavailable")

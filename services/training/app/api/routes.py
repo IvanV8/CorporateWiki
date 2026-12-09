@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.responses import StreamingResponse
 
 from app.api.auth import Principal, authenticate
-from app.api.schemas import CreateJobRequest, Job, JobPage, ProblemResponse, TrainingMeta
+from app.api.schemas import PROBLEM_RESPONSE, CreateJobRequest, Job, JobPage, TrainingMeta
 from app.api.streaming import stream_events
 from app.db.models import append_log, now
 from app.db.repository import create_job, get_job, idempotency, list_jobs
@@ -17,11 +17,6 @@ router = APIRouter(tags=["training"])
 User = Annotated[Principal, Depends(authenticate)]
 Key = Annotated[UUID, Header(alias="Idempotency-Key")]
 Limit = Annotated[int, Query(ge=1, le=100)]
-PROBLEM_RESPONSE = {
-    "description": "Ошибка RFC 7807",
-    "content": {"application/problem+json": {"schema": ProblemResponse.model_json_schema()}},
-}
-
 BASE_MODELS = [
     {"id": f"Qwen/Qwen2.5-{size}-Instruct", "label": f"Qwen2.5 {size} Instruct",
      "params_b": params, "recommended_method": method}
@@ -78,12 +73,15 @@ async def enqueue(body: CreateJobRequest, request: Request, user: User, key: Key
             raise Problem(422, "DATASET_NOT_FOUND")
         if dataset.examples_approved == 0:
             raise Problem(422, "NO_APPROVED_EXAMPLES")
+        examples = await state.dataset.get_approved_examples(body.dataset_id, headers)
+        if not examples:
+            raise Problem(422, "NO_APPROVED_EXAMPLES")
 
         job = await create_job(
             db, owner_id=user.id, key=str(key), request_hash=digest, body=body,
-            dataset_version=dataset.version, examples_used=dataset.examples_approved,
-            total_steps=total_steps(dataset.examples_approved, body.hyperparams.batch_size,
-                                    body.hyperparams.epochs),
+            dataset_version=dataset.version, examples=examples,
+            mock=state.settings.trainer_mode == "mock",
+            total_steps=total_steps(len(examples), body.hyperparams.batch_size, body.hyperparams.epochs),
             trace_id=trace_id, traceparent=request.state.traceparent,
         )
         append_log(job, "warn", precision_warning(body.method))

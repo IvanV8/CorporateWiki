@@ -45,7 +45,7 @@ class Trainer:
         async with db.begin():
             job = await db.scalar(
                 select(Job)
-                .where(Job.status.in_(("queued", "running")))
+                .where(Job.mock.is_(True), Job.status.in_(("queued", "running")))
                 .order_by((Job.status == "running").desc(), Job.created_at, Job.id)
                 .limit(1)
                 .with_for_update()

@@ -32,6 +32,22 @@ class Progress(BaseModel):
     gpu_mem_gb: float | None = None
 
 
+class ProgressRequest(Progress):
+    model_config = ConfigDict(strict=True, allow_inf_nan=False)
+
+    epoch: float = Field(default=0, ge=0)
+    message: str = Field(default="", max_length=500)
+
+
+class FinishRequest(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    status: Literal["succeeded", "failed"]
+    artifact_uri: str = Field(default="", max_length=500)
+    error: str = Field(default="", max_length=2000)
+    examples_trained: int = Field(default=0, ge=0)
+
+
 class LogEntry(BaseModel):
     at: datetime
     level: Literal["info", "warn", "error"]
@@ -51,13 +67,27 @@ class Job(BaseModel):
     hyperparams: Hyperparams
     examples_used: int
     artifact_uri: str | None = None
-    mock: Literal[True] = True
+    mock: bool
     error: str | None = None
     created_by: str
     created_at: datetime
     started_at: datetime | None = None
     finished_at: datetime | None = None
     log: list[LogEntry]
+
+
+class TrainingExample(BaseModel):
+    question: str
+    reference_answer: str
+    source_document: str | None = None
+    source_version: str | None = None
+    category: str | None = None
+    department: str | None = None
+
+
+class ClaimResponse(BaseModel):
+    job: Job
+    examples: list[TrainingExample]
 
 
 class JobPage(BaseModel):
@@ -97,3 +127,9 @@ class ProblemResponse(BaseModel):
     code: str
     detail: str
     trace_id: str
+
+
+PROBLEM_RESPONSE = {
+    "description": "Ошибка RFC 7807",
+    "content": {"application/problem+json": {"schema": ProblemResponse.model_json_schema()}},
+}
