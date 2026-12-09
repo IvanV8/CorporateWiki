@@ -1,0 +1,269 @@
+openapi: 3.1.0
+info:
+  title: Evaluation Service
+  version: 0.1.0
+  description: |
+    Оценка моделей на контрольных наборах: прогон вопросов из dataset,
+    сравнение базовой и дообученной модели, метрики и построчные результаты.
+    В dev-контуре вычислитель работает в mock-режиме (`mock: true`).
+servers:
+  - url: https://consultant.corp.local
+tags:
+  - name: evaluations
+
+paths:
+  /healthz:
+    get:
+      operationId: evaluation.healthz
+      security: []
+      responses: { "200": { description: Жив } }
+  /readyz:
+    get:
+      operationId: evaluation.readyz
+      security: []
+      responses:
+        "200": { description: Готов }
+        "503": { description: Не готов }
+
+  /v1/evaluations:
+    get:
+      tags: [evaluations]
+      operationId: evaluation.listRuns
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [queued, running, succeeded, failed, cancelled] } }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Страница прогонов
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RunPage" }
+    post:
+      tags: [evaluations]
+      operationId: evaluation.createRun
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateRunRequest" }
+      responses:
+        "201":
+          description: Прогон создан
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Run" }
+        "422": { $ref: "#/components/responses/Problem" }
+
+  /v1/evaluations/{runId}:
+    parameters: [{ $ref: "#/components/parameters/RunId" }]
+    get:
+      tags: [evaluations]
+      operationId: evaluation.getRun
+      responses:
+        "200":
+          description: Прогон
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Run" }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /v1/evaluations/{runId}:cancel:
+    parameters: [{ $ref: "#/components/parameters/RunId" }]
+    post:
+      tags: [evaluations]
+      operationId: evaluation.cancelRun
+      responses:
+        "200":
+          description: Отменён
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Run" }
+        "409": { $ref: "#/components/responses/Problem" }
+
+  /v1/evaluations/{runId}/results:
+    parameters: [{ $ref: "#/components/parameters/RunId" }]
+    get:
+      tags: [evaluations]
+      operationId: evaluation.listResults
+      parameters:
+        - { name: verdict, in: query, schema: { type: string, enum: [ok, wrong, missing_source] } }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Построчные результаты
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ResultPage" }
+
+  /v1/evaluations/{runId}/events:
+    parameters: [{ $ref: "#/components/parameters/RunId" }]
+    get:
+      tags: [evaluations]
+      operationId: evaluation.streamRun
+      summary: SSE-поток прогресса
+      responses:
+        "200":
+          description: |
+            `text/event-stream`: `progress` (completed, total, metrics),
+            `case` (готовый вопрос) и `done` (финальный статус).
+          content:
+            text/event-stream:
+              schema: { type: string }
+
+  /v1/evaluations/meta:
+    get:
+      tags: [evaluations]
+      operationId: evaluation.getMeta
+      responses:
+        "200":
+          description: Доступные модели и метрики
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EvalMeta" }
+
+components:
+  securitySchemes:
+    actToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    RunId:
+      name: runId
+      in: path
+      required: true
+      schema: { type: string }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, format: uuid }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+    Cursor:
+      name: cursor
+      in: query
+      schema: { type: string }
+
+  responses:
+    Problem:
+      description: Ошибка RFC 7807
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        code: { type: string }
+        detail: { type: string }
+        trace_id: { type: string }
+
+    Metrics:
+      type: object
+      properties:
+        accuracy: { type: number, minimum: 0, maximum: 1, nullable: true }
+        groundedness: { type: number, minimum: 0, maximum: 1, nullable: true }
+        citation_quality: { type: number, minimum: 0, maximum: 1, nullable: true }
+        baseline_accuracy: { type: number, minimum: 0, maximum: 1, nullable: true }
+        baseline_groundedness: { type: number, minimum: 0, maximum: 1, nullable: true }
+
+    Run:
+      type: object
+      required: [id, dataset_id, baseline_model, candidate_model, status, progress, metrics, mock, created_at]
+      properties:
+        id: { type: string }
+        dataset_id: { type: string }
+        dataset_version: { type: integer }
+        baseline_model: { type: string }
+        candidate_model: { type: string }
+        status: { type: string, enum: [queued, running, succeeded, failed, cancelled] }
+        progress:
+          type: object
+          properties:
+            completed: { type: integer, minimum: 0 }
+            total: { type: integer, minimum: 0 }
+            current_question: { type: string, nullable: true }
+        metrics: { $ref: "#/components/schemas/Metrics" }
+        mock: { type: boolean }
+        error: { type: string, nullable: true }
+        created_by: { type: string }
+        created_at: { type: string, format: date-time }
+        started_at: { type: string, format: date-time, nullable: true }
+        finished_at: { type: string, format: date-time, nullable: true }
+
+    RunPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Run" }
+        next_cursor: { type: string, nullable: true }
+
+    ResultCase:
+      type: object
+      required: [id, run_id, question, verdict, created_at]
+      properties:
+        id: { type: string }
+        run_id: { type: string }
+        question: { type: string }
+        expected: { type: string }
+        baseline_answer: { type: string }
+        candidate_answer: { type: string }
+        verdict: { type: string, enum: [ok, wrong, missing_source] }
+        baseline_ok: { type: boolean }
+        candidate_ok: { type: boolean }
+        source_document: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+
+    ResultPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ResultCase" }
+        next_cursor: { type: string, nullable: true }
+
+    CreateRunRequest:
+      type: object
+      required: [dataset_id, baseline_model, candidate_model]
+      properties:
+        dataset_id: { type: string }
+        baseline_model: { type: string, example: Qwen/Qwen2.5-7B-Instruct }
+        candidate_model: { type: string, example: "qwen2.5-7b-qlora-v1" }
+        sample_size: { type: integer, minimum: 1, maximum: 1000, default: 200 }
+        note: { type: string, maxLength: 1000 }
+
+    EvalMeta:
+      type: object
+      required: [models, metrics]
+      properties:
+        models:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              label: { type: string }
+              kind: { type: string, enum: [base, adapter] }
+        metrics:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              label: { type: string }
+              description: { type: string }

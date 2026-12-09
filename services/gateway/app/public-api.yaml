@@ -232,6 +232,12 @@ x-routes:
     roles: { all: [editor, admin] }
     streaming: true
     timeout_ms: 30000
+  - prefix: /v1/evaluations
+    upstream: evaluation
+    auth: user
+    roles: { all: [editor, admin] }
+    streaming: true
+    timeout_ms: 30000
   - prefix: /v1/users
     upstream: access
     auth: user

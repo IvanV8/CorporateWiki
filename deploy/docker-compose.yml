@@ -349,6 +349,26 @@ services:
       dataset:
         condition: service_started
 
+  evaluation:
+    build:
+      context: ../services/evaluation
+    env_file:
+      - ./dev-keys.env
+    environment:
+      ENV: dev
+      AUTH_DEV_MODE: true
+      DATABASE_URL: postgresql+asyncpg://consultant:consultant@postgres:5432/evaluation
+      DATASET_URL: http://dataset:8088
+      NATS_URL: nats://nats:4222
+      NATS_STREAM: CONSULTANT
+    ports:
+      - 8091:8091
+    depends_on:
+      postgres:
+        condition: service_healthy
+      dataset:
+        condition: service_started
+
 volumes:
   pgdata:
   redisdata:

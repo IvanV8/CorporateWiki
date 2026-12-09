@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     models_url: str = "http://localhost:8086"
     dataset_url: str = "http://localhost:8088"
     training_url: str = "http://localhost:8089"
+    evaluation_url: str = "http://localhost:8091"
     allowed_origins: list[str] = ["https://consultant.corp.local", "http://localhost:3000"]
     oidc_enabled: bool = False
     dev_users: str = ""  # Dev-only username:password:roles entries, separated by semicolons.

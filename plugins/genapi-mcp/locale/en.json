@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "GenAPI MCP",
+    "description": "Adds nine GenAPI tools for the agent: search the model catalog (including nano-banana-3), compare up to five models, read a model's parameters, examples, and detail card, start a paid generation, and fetch its result by request number. The connection takes your GenAPI key from the saved GENAPI_API_KEY credential; every generation is billed to your GenAPI balance (nano-banana-3 costs 10 RUB for a 1K image). The agent sees the tools as mcp__genapi__* — ask it to show the balance with get_me before a paid run, and turn the plugin off under Plugins to stop access.",
+    "detail": "docs/DETAIL.md"
+  }
+}

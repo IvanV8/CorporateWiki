@@ -1,0 +1,12 @@
+- insert:
+    - id: genapi-mcp
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: genapi
+        transport: streamable-http
+        url: https://mcp.gen-api.ru/mcp
+        headers:
+          Authorization: 'Bearer ${credential:GENAPI_API_KEY}'
+        expandTemplates: true
+        startupTimeoutMs: 20000
+        failOnStartupError: true

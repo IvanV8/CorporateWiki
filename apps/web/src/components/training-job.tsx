@@ -1,12 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Icon } from "./icon";
 import { ErrorState, useResource } from "./ui";
-import { api, request } from "@/lib/api";
-import { trainingJobSchema } from "@/lib/schemas";
+import { API_BASE, api, request } from "@/lib/api";
+import { trainingJobSchema, type TrainingJob } from "@/lib/schemas";
 
 const STATUS_LABEL: Record<string, string> = {
   queued: "в очереди",
@@ -16,31 +16,90 @@ const STATUS_LABEL: Record<string, string> = {
   cancelled: "отменено",
 };
 
+type LogEntry = NonNullable<TrainingJob["log"]>[number];
+type Live = {
+  status?: TrainingJob["status"];
+  progress?: TrainingJob["progress"];
+  log?: LogEntry[];
+  transport: "sse" | "poll";
+};
+
 export function TrainingJobView({ id }: { id: string }) {
   const job = useResource(
     useCallback((signal: AbortSignal) => api(`/v1/training/jobs/${id}`, trainingJobSchema, { signal }), [id]),
   );
+  const [live, setLive] = useState<Live>({ transport: "sse" });
 
-  const running = job.data?.status === "running" || job.data?.status === "queued";
   const refresh = job.retry;
+  const status = live.status ?? job.data?.status;
+  const running = status === "running" || status === "queued";
+
   useEffect(() => {
     if (!running) return;
-    const timer = setInterval(() => refresh(), 1000);
-    return () => clearInterval(timer);
-  }, [running, refresh]);
+    let source: EventSource | undefined;
+    let timer: ReturnType<typeof setInterval> | undefined;
+
+    const fallback = () => {
+      setLive((prev) => ({ ...prev, transport: "poll" }));
+      timer = setInterval(() => refresh(), 1000);
+    };
+
+    try {
+      source = new EventSource(`${API_BASE}/v1/training/jobs/${id}/events`, { withCredentials: true });
+      source.addEventListener("progress", (event) => {
+        const payload = JSON.parse((event as MessageEvent).data) as Record<string, number | null>;
+        setLive((prev) => ({
+          ...prev,
+          transport: "sse",
+          progress: {
+            step: Number(payload.step ?? 0),
+            total_steps: Number(payload.total_steps ?? 0),
+            epoch: Number(payload.epoch ?? 0),
+            loss: payload.loss ?? null,
+            val_loss: payload.val_loss ?? null,
+            gpu_mem_gb: payload.gpu_mem_gb ?? null,
+          },
+        }));
+      });
+      source.addEventListener("log", (event) => {
+        const entry = JSON.parse((event as MessageEvent).data) as LogEntry;
+        setLive((prev) => ({ ...prev, log: [...(prev.log ?? []), entry] }));
+      });
+      source.addEventListener("done", (event) => {
+        const payload = JSON.parse((event as MessageEvent).data) as { status?: TrainingJob["status"] };
+        setLive((prev) => ({ ...prev, status: payload.status ?? prev.status }));
+        source?.close();
+        refresh();
+      });
+      source.onerror = () => {
+        source?.close();
+        fallback();
+      };
+    } catch {
+      fallback();
+    }
+
+    return () => {
+      source?.close();
+      if (timer) clearInterval(timer);
+    };
+  }, [id, running, refresh]);
 
   async function cancel() {
     try {
       await request(`/v1/training/jobs/${id}:cancel`, { method: "POST" });
-      job.retry();
+      refresh();
     } catch {
-      job.retry();
+      refresh();
     }
   }
 
   const data = job.data;
-  const percent = data && data.progress.total_steps
-    ? Math.min(100, Math.round((data.progress.step / data.progress.total_steps) * 100))
+  const progress = live.progress ?? data?.progress;
+  const log = useMemo(() => live.log ?? data?.log ?? [], [live.log, data?.log]);
+  const finalStatus = live.status ?? data?.status;
+  const percent = progress && progress.total_steps
+    ? Math.min(100, Math.round((progress.step / progress.total_steps) * 100))
     : 0;
 
   return (
@@ -50,7 +109,10 @@ export function TrainingJobView({ id }: { id: string }) {
           <p className="meta"><Link href="/admin/training">Обучение моделей</Link> / задание</p>
           <h1>{data?.base_model.split("/").pop() ?? "Задание"}</h1>
           <p className="intro">
-            {data ? `${data.method.toUpperCase()} · ${STATUS_LABEL[data.status]}${data.mock ? " · mock-тренер" : ""}` : "Загрузка…"}
+            {data && finalStatus
+              ? `${data.method.toUpperCase()} · ${STATUS_LABEL[finalStatus]}${data.mock ? " · mock-тренер" : ""}`
+              : "Загрузка…"}
+            {running ? ` · поток: ${live.transport === "sse" ? "SSE" : "опрос"}` : ""}
           </p>
         </div>
         {running ? (
@@ -62,7 +124,7 @@ export function TrainingJobView({ id }: { id: string }) {
 
       <ErrorState error={job.error} retry={job.retry} />
 
-      {data ? (
+      {data && progress ? (
         <>
           <section className="panel">
             <div className="admin-table-title">
@@ -73,11 +135,11 @@ export function TrainingJobView({ id }: { id: string }) {
               <span style={{ width: `${percent}%` }} />
             </div>
             <dl className="metric-grid">
-              <div><dt>Шаги</dt><dd>{data.progress.step} / {data.progress.total_steps}</dd></div>
-              <div><dt>Эпоха</dt><dd>{data.progress.epoch.toFixed(2)}</dd></div>
-              <div><dt>Loss</dt><dd>{data.progress.loss?.toFixed(4) ?? "—"}</dd></div>
-              <div><dt>Val loss</dt><dd>{data.progress.val_loss?.toFixed(4) ?? "—"}</dd></div>
-              <div><dt>Память GPU</dt><dd>{data.progress.gpu_mem_gb?.toFixed(1) ?? "—"} ГБ</dd></div>
+              <div><dt>Шаги</dt><dd>{progress.step} / {progress.total_steps}</dd></div>
+              <div><dt>Эпоха</dt><dd>{progress.epoch.toFixed(2)}</dd></div>
+              <div><dt>Loss</dt><dd>{progress.loss?.toFixed(4) ?? "—"}</dd></div>
+              <div><dt>Val loss</dt><dd>{progress.val_loss?.toFixed(4) ?? "—"}</dd></div>
+              <div><dt>Память GPU</dt><dd>{progress.gpu_mem_gb?.toFixed(1) ?? "—"} ГБ</dd></div>
               <div><dt>Примеров</dt><dd>{data.examples_used ?? "—"}</dd></div>
             </dl>
             {data.artifact_uri ? <p className="meta">Артефакт: {data.artifact_uri}</p> : null}
@@ -87,13 +149,13 @@ export function TrainingJobView({ id }: { id: string }) {
           <section className="panel">
             <div className="admin-table-title"><h2>Журнал обучения</h2></div>
             <ol className="log-list">
-              {(data.log ?? []).slice(-20).map((entry, index) => (
+              {log.slice(-20).map((entry, index) => (
                 <li key={`${entry.at}-${index}`}>
                   <span className="meta">{new Date(entry.at).toLocaleTimeString("ru-RU")}</span> {entry.message}
                 </li>
               ))}
             </ol>
-            {!data.log?.length ? <p className="empty">Журнал пока пуст.</p> : null}
+            {!log.length ? <p className="empty">Журнал пока пуст.</p> : null}
           </section>
         </>
       ) : null}

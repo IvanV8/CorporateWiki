@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="300" viewBox="0 0 640 300">
+  <defs>
+    <clipPath id="genapi-preview-photo">
+      <rect x="386" y="90" width="188" height="120" rx="8"/>
+    </clipPath>
+  </defs>
+  <rect width="640" height="300" rx="20" fill="#f3f5f9"/>
+  <rect x="48" y="76" width="200" height="148" rx="16" fill="#ffffff" stroke="#b7c3d2" stroke-width="2"/>
+  <rect x="64" y="96" width="168" height="26" rx="8" fill="#e4edf8"/>
+  <circle cx="78" cy="109" r="5" fill="#247bbf"/>
+  <rect x="90" y="105" width="96" height="8" rx="4" fill="#b9d2ee"/>
+  <rect x="64" y="130" width="168" height="26" rx="8" fill="#f0f3f7"/>
+  <circle cx="78" cy="143" r="5" fill="#c3cedb"/>
+  <rect x="90" y="139" width="74" height="8" rx="4" fill="#d5dde7"/>
+  <rect x="64" y="164" width="168" height="26" rx="8" fill="#f0f3f7"/>
+  <circle cx="78" cy="177" r="5" fill="#c3cedb"/>
+  <rect x="90" y="173" width="112" height="8" rx="4" fill="#d5dde7"/>
+  <path d="M268 150h94m-12-12 12 12-12 12" fill="none" stroke="#7b8b9f" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="368" y="72" width="224" height="156" rx="18" fill="#ffffff" stroke="#b7c3d2" stroke-width="2"/>
+  <rect x="386" y="90" width="188" height="120" rx="8" fill="#dce9f7"/>
+  <g clip-path="url(#genapi-preview-photo)">
+    <circle cx="536" cy="118" r="11" fill="#e08a2e"/>
+    <path d="M386 190l44-52 30 36 24-26 44 42v30H386z" fill="#247bbf"/>
+    <path d="M386 200l52-30 34 22 46-25 36 24v19H386z" fill="#7fa9d4"/>
+  </g>
+  <g fill="#e08a2e">
+    <path d="M290 92l4.4 9.6 9.6 4.4-9.6 4.4-4.4 9.6-4.4-9.6-9.6-4.4 9.6-4.4z"/>
+    <path d="M602 214l3 6.6 6.6 3-6.6 3-3 6.6-3-6.6-6.6-3 6.6-3z"/>
+  </g>
+</svg>
