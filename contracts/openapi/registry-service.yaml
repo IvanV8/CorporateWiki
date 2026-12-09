@@ -1,0 +1,322 @@
+openapi: 3.1.0
+info:
+  title: Registry Service
+  version: 0.1.0
+  description: |
+    Реестр моделей: версии базовых моделей и LoRA-адаптеров, активные развёртывания,
+    история деплоев и откат. Деплой адаптера требует завершённой оценки.
+  servers:
+    - url: https://consultant.corp.local
+  tags:
+    - name: registry
+
+paths:
+  /healthz:
+    get:
+      operationId: registry.healthz
+      security: []
+      responses: { "200": { description: Жив } }
+  /readyz:
+    get:
+      operationId: registry.readyz
+      security: []
+      responses:
+        "200": { description: Готов }
+        "503": { description: Не готов }
+
+  /v1/registry/models:
+    get:
+      tags: [registry]
+      operationId: registry.listModels
+      parameters:
+        - { name: kind, in: query, schema: { type: string, enum: [base, adapter] } }
+        - { name: status, in: query, schema: { type: string, enum: [registered, evaluated, deployed, retired] } }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Страница версий
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ModelPage" }
+    post:
+      tags: [registry]
+      operationId: registry.registerModel
+      summary: Зарегистрировать версию модели или адаптера
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RegisterModelRequest" }
+      responses:
+        "201":
+          description: Версия зарегистрирована
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ModelVersion" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+
+  /v1/registry/models/{modelVersionId}:
+    parameters: [{ $ref: "#/components/parameters/ModelVersionId" }]
+    get:
+      tags: [registry]
+      operationId: registry.getModel
+      responses:
+        "200":
+          description: Версия
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ModelVersion" }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /v1/registry/models/{modelVersionId}:deploy:
+    parameters: [{ $ref: "#/components/parameters/ModelVersionId" }]
+    post:
+      tags: [registry]
+      operationId: registry.deployModel
+      summary: Сделать версию активной (только admin)
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note: { type: string, maxLength: 500 }
+      responses:
+        "200":
+          description: Активное развёртывание
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ActiveDeployment" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+
+  /v1/registry/models/{modelVersionId}:retire:
+    parameters: [{ $ref: "#/components/parameters/ModelVersionId" }]
+    post:
+      tags: [registry]
+      operationId: registry.retireModel
+      responses:
+        "200":
+          description: Версия списана
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ModelVersion" }
+        "409": { $ref: "#/components/responses/Problem" }
+
+  /v1/registry/deployments:
+    get:
+      tags: [registry]
+      operationId: registry.listDeployments
+      parameters:
+        - { name: alias, in: query, schema: { type: string } }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: История деплоев
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeploymentPage" }
+    post:
+      tags: [registry]
+      operationId: registry.rollback
+      summary: Откатить активную версию на предыдущую (или указанную)
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RollbackRequest" }
+      responses:
+        "200":
+          description: Откат выполнен
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ActiveDeployment" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+
+  /v1/registry/active:
+    get:
+      tags: [registry]
+      operationId: registry.listActive
+      responses:
+        "200":
+          description: Активные версии по алиасам
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ActiveList" }
+
+  /v1/registry/meta:
+    get:
+      tags: [registry]
+      operationId: registry.getMeta
+      responses:
+        "200":
+          description: Справочник
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RegistryMeta" }
+
+components:
+  securitySchemes:
+    actToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    ModelVersionId:
+      name: modelVersionId
+      in: path
+      required: true
+      schema: { type: string }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, format: uuid }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+    Cursor:
+      name: cursor
+      in: query
+      schema: { type: string }
+
+  responses:
+    Problem:
+      description: Ошибка RFC 7807
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        code: { type: string }
+        detail: { type: string }
+        trace_id: { type: string }
+
+    ModelMetrics:
+      type: object
+      properties:
+        accuracy: { type: number, minimum: 0, maximum: 1, nullable: true }
+        groundedness: { type: number, minimum: 0, maximum: 1, nullable: true }
+        citation_quality: { type: number, minimum: 0, maximum: 1, nullable: true }
+
+    ModelVersion:
+      type: object
+      required: [id, alias, kind, base_model, version, status, created_at]
+      properties:
+        id: { type: string }
+        alias: { type: string, description: "Логическое имя, например consultant" }
+        kind: { type: string, enum: [base, adapter] }
+        base_model: { type: string }
+        version: { type: integer, minimum: 1 }
+        status: { type: string, enum: [registered, evaluated, deployed, retired] }
+        artifact_uri: { type: string, nullable: true }
+        dataset_id: { type: string, nullable: true }
+        evaluation_id: { type: string, nullable: true }
+        metrics: { $ref: "#/components/schemas/ModelMetrics" }
+        created_by: { type: string }
+        created_at: { type: string, format: date-time }
+        deployed_at: { type: string, format: date-time, nullable: true }
+        retired_at: { type: string, format: date-time, nullable: true }
+
+    ModelPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ModelVersion" }
+        next_cursor: { type: string, nullable: true }
+
+    ActiveDeployment:
+      type: object
+      required: [alias, model_version_id, version, base_model, deployed_at]
+      properties:
+        alias: { type: string }
+        model_version_id: { type: string }
+        version: { type: integer }
+        base_model: { type: string }
+        kind: { type: string, enum: [base, adapter] }
+        evaluation_id: { type: string, nullable: true }
+        metrics: { $ref: "#/components/schemas/ModelMetrics" }
+        deployed_at: { type: string, format: date-time }
+        deployed_by: { type: string }
+
+    ActiveList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ActiveDeployment" }
+
+    Deployment:
+      type: object
+      required: [id, alias, model_version_id, action, created_at]
+      properties:
+        id: { type: string }
+        alias: { type: string }
+        model_version_id: { type: string }
+        action: { type: string, enum: [deploy, rollback] }
+        previous_version_id: { type: string, nullable: true }
+        actor: { type: string }
+        note: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+
+    DeploymentPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Deployment" }
+        next_cursor: { type: string, nullable: true }
+
+    RegisterModelRequest:
+      type: object
+      required: [alias, kind, base_model, version]
+      properties:
+        alias: { type: string, minLength: 1, maxLength: 100, default: consultant }
+        kind: { type: string, enum: [base, adapter] }
+        base_model: { type: string, maxLength: 200 }
+        version: { type: integer, minimum: 1 }
+        artifact_uri: { type: string, maxLength: 500 }
+        dataset_id: { type: string }
+        evaluation_id: { type: string }
+        metrics: { $ref: "#/components/schemas/ModelMetrics" }
+
+    RollbackRequest:
+      type: object
+      required: [alias]
+      properties:
+        alias: { type: string, minLength: 1, maxLength: 100 }
+        to_version_id: { type: string, description: "По умолчанию — предыдущая активная версия" }
+
+    RegistryMeta:
+      type: object
+      required: [aliases, base_models, statuses]
+      properties:
+        aliases:
+          type: array
+          items: { type: string }
+        base_models:
+          type: array
+          items: { type: string }
+        statuses:
+          type: array
+          items: { type: string }

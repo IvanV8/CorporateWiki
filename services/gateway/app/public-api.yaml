@@ -238,6 +238,11 @@ x-routes:
     roles: { all: [editor, admin] }
     streaming: true
     timeout_ms: 30000
+  - prefix: /v1/registry
+    upstream: registry
+    auth: user
+    roles: { all: [editor, admin] }
+    timeout_ms: 5000
   - prefix: /v1/users
     upstream: access
     auth: user
