@@ -240,6 +240,7 @@ services:
       DATASET_URL: http://dataset:8088
       TRAINING_URL: http://training:8089
       EVALUATION_URL: http://evaluation:8091
+      REGISTRY_URL: http://registry:8092
     ports:
       - "8080:8080"
     depends_on:

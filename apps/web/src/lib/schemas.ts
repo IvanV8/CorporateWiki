@@ -113,3 +113,35 @@ export const evalCasePage = page(evalCaseSchema);
 export type EvalRun = z.infer<typeof evalRunSchema>;
 export type EvalCase = z.infer<typeof evalCaseSchema>;
 export type EvalMeta = z.infer<typeof evalMetaSchema>;
+
+// --- Фаза C: реестр моделей ---
+export const modelMetricsSchema = z.object({
+  accuracy: z.number().nullish(), groundedness: z.number().nullish(), citation_quality: z.number().nullish(),
+});
+export const registryModelSchema = z.object({
+  id: z.string(), alias: z.string(), kind: z.enum(["base", "adapter"]), base_model: z.string(),
+  version: z.number(), status: z.enum(["registered", "evaluated", "deployed", "retired"]),
+  artifact_uri: z.string().nullish(), dataset_id: z.string().nullish(), evaluation_id: z.string().nullish(),
+  metrics: modelMetricsSchema.optional(), created_by: z.string().optional(),
+  created_at: z.string(), deployed_at: z.string().nullish(), retired_at: z.string().nullish(),
+});
+export const activeDeploymentSchema = z.object({
+  alias: z.string(), model_version_id: z.string(), version: z.number(), base_model: z.string(),
+  kind: z.enum(["base", "adapter"]).optional(), evaluation_id: z.string().nullish(),
+  metrics: modelMetricsSchema.optional(), deployed_at: z.string(), deployed_by: z.string().optional(),
+});
+export const deploymentSchema = z.object({
+  id: z.string(), alias: z.string(), model_version_id: z.string(),
+  action: z.enum(["deploy", "rollback"]), previous_version_id: z.string().nullish(),
+  actor: z.string(), note: z.string().nullish(), created_at: z.string(),
+});
+export const registryMetaSchema = z.object({
+  aliases: z.array(z.string()), base_models: z.array(z.string()), statuses: z.array(z.string()),
+});
+export const registryModelPage = page(registryModelSchema);
+export const deploymentPage = page(deploymentSchema);
+export const activeListSchema = z.object({ items: z.array(activeDeploymentSchema) });
+export type RegistryModel = z.infer<typeof registryModelSchema>;
+export type ActiveDeployment = z.infer<typeof activeDeploymentSchema>;
+export type Deployment = z.infer<typeof deploymentSchema>;
+export type RegistryMeta = z.infer<typeof registryMetaSchema>;
