@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.internal/schemas/evaluation.run.failed.v1.json",
+  "description": "Прогон оценки завершился ошибкой.",
+  "title": "evaluation.run.failed.v1",
+  "type": "object",
+  "required": ["run_id", "dataset_id", "candidate_model", "status", "error", "occurred_at"],
+  "properties": {
+    "run_id": { "type": "string" },
+    "dataset_id": { "type": "string" },
+    "baseline_model": { "type": "string" },
+    "candidate_model": { "type": "string" },
+    "status": { "type": "string", "const": "failed" },
+    "error": { "type": "string" },
+    "completed": { "type": "integer", "minimum": 0 },
+    "total": { "type": "integer", "minimum": 0 },
+    "mock": { "type": "boolean" },
+    "occurred_at": { "type": "string", "format": "date-time" }
+  },
+  "additionalProperties": false
+}

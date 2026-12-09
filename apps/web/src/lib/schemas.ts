@@ -82,3 +82,34 @@ export type Example = z.infer<typeof exampleSchema>;
 export type TrainingJob = z.infer<typeof trainingJobSchema>;
 export type ImportPreview = z.infer<typeof importPreviewSchema>;
 export type TrainingMeta = z.infer<typeof trainingMetaSchema>;
+
+// --- Фаза C: оценка моделей ---
+export const evalMetricsSchema = z.object({
+  accuracy: z.number().nullish(), groundedness: z.number().nullish(),
+  citation_quality: z.number().nullish(), baseline_accuracy: z.number().nullish(),
+  baseline_groundedness: z.number().nullish(),
+});
+export const evalRunSchema = z.object({
+  id: z.string(), dataset_id: z.string(), dataset_version: z.number().optional(),
+  baseline_model: z.string(), candidate_model: z.string(),
+  status: z.enum(["queued", "running", "succeeded", "failed", "cancelled"]),
+  progress: z.object({ completed: z.number(), total: z.number(), current_question: z.string().nullish() }),
+  metrics: evalMetricsSchema, mock: z.boolean(), error: z.string().nullish(),
+  created_at: z.string(), started_at: z.string().nullish(), finished_at: z.string().nullish(),
+});
+export const evalCaseSchema = z.object({
+  id: z.string(), run_id: z.string(), question: z.string(), expected: z.string(),
+  baseline_answer: z.string(), candidate_answer: z.string(),
+  verdict: z.enum(["ok", "wrong", "missing_source"]),
+  baseline_ok: z.boolean(), candidate_ok: z.boolean(),
+  source_document: z.string().nullish(), created_at: z.string(),
+});
+export const evalMetaSchema = z.object({
+  models: z.array(z.object({ id: z.string(), label: z.string(), kind: z.string() })),
+  metrics: z.array(z.object({ id: z.string(), label: z.string(), description: z.string().optional() })),
+});
+export const evalRunPage = page(evalRunSchema);
+export const evalCasePage = page(evalCaseSchema);
+export type EvalRun = z.infer<typeof evalRunSchema>;
+export type EvalCase = z.infer<typeof evalCaseSchema>;
+export type EvalMeta = z.infer<typeof evalMetaSchema>;

@@ -80,6 +80,19 @@ channels:
       ModelsUsageRecorded:
         $ref: "#/components/messages/ModelsUsageRecorded"
 
+  evaluationRunCompleted:
+    address: events.evaluation.run.completed.v1
+    description: Прогон оценки завершён успешно
+    messages:
+      EvaluationRunCompleted:
+        $ref: "#/components/messages/EvaluationRunCompleted"
+  evaluationRunFailed:
+    address: events.evaluation.run.failed.v1
+    description: Прогон оценки завершился ошибкой
+    messages:
+      EvaluationRunFailed:
+        $ref: "#/components/messages/EvaluationRunFailed"
+
 operations:
   documentVersionCreatedReceive:
     action: receive
@@ -128,6 +141,17 @@ operations:
       $ref: "#/channels/modelsUsageRecorded"
     x-consumers: [audit]
 
+  evaluationRunCompletedReceive:
+    action: receive
+    channel:
+      $ref: "#/channels/evaluationRunCompleted"
+    x-consumers: [audit]
+  evaluationRunFailedReceive:
+    action: receive
+    channel:
+      $ref: "#/channels/evaluationRunFailed"
+    x-consumers: [audit]
+
 components:
   schemas:
     CloudEvent:
@@ -136,7 +160,7 @@ components:
       properties:
         specversion: { type: string, const: "1.0" }
         id: { type: string, description: "ULID, ключ дедупликации" }
-        source: { type: string, enum: [documents, ingest, chat, access, models] }
+        source: { type: string, enum: [documents, ingest, chat, access, models, dataset, training, evaluation] }
         type:
           type: string
           pattern: "^(documents|ingest|chat|access|models)\\.[a-z0-9.]+\\.[a-z0-9.]+\\.v[0-9]+$"
@@ -248,3 +272,25 @@ components:
             properties:
               data:
                 $ref: "./schemas/models.usage.recorded.v1.json"
+    EvaluationRunCompleted:
+      name: EvaluationRunCompleted
+      title: evaluation.run.completed.v1
+      contentType: application/json
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/CloudEvent"
+          - type: object
+            properties:
+              data:
+                $ref: "./schemas/evaluation.run.completed.v1.json"
+    EvaluationRunFailed:
+      name: EvaluationRunFailed
+      title: evaluation.run.failed.v1
+      contentType: application/json
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/CloudEvent"
+          - type: object
+            properties:
+              data:
+                $ref: "./schemas/evaluation.run.failed.v1.json"

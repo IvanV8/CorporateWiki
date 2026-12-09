@@ -239,6 +239,7 @@ services:
       AUDIT_URL: http://audit:8087
       DATASET_URL: http://dataset:8088
       TRAINING_URL: http://training:8089
+      EVALUATION_URL: http://evaluation:8091
     ports:
       - "8080:8080"
     depends_on:

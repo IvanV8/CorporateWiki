@@ -1,2 +1,2 @@
-import { AdminPlanned } from "@/components/admin-planned";
-export default function Page() { return <AdminPlanned title="Оценка" description="Сравнение ответов моделей на контрольных наборах." />; }
+﻿import { AdminEvaluation } from "@/components/admin-evaluation";
+export default function Page() { return <AdminEvaluation />; }

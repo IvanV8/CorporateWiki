@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.internal/schemas/evaluation.run.completed.v1.json",
+  "description": "Прогон оценки завершён успешно.",
+  "title": "evaluation.run.completed.v1",
+  "type": "object",
+  "required": ["run_id", "dataset_id", "candidate_model", "status", "metrics", "occurred_at"],
+  "properties": {
+    "run_id": { "type": "string" },
+    "dataset_id": { "type": "string" },
+    "dataset_version": { "type": "integer", "minimum": 1 },
+    "baseline_model": { "type": "string" },
+    "candidate_model": { "type": "string" },
+    "status": { "type": "string", "const": "succeeded" },
+    "metrics": {
+      "type": "object",
+      "properties": {
+        "accuracy": { "type": ["number", "null"] },
+        "groundedness": { "type": ["number", "null"] },
+        "citation_quality": { "type": ["number", "null"] },
+        "baseline_accuracy": { "type": ["number", "null"] },
+        "baseline_groundedness": { "type": ["number", "null"] }
+      }
+    },
+    "sample_size": { "type": "integer", "minimum": 0 },
+    "duration_ms": { "type": "integer", "minimum": 0 },
+    "mock": { "type": "boolean" },
+    "occurred_at": { "type": "string", "format": "date-time" }
+  },
+  "additionalProperties": false
+}
