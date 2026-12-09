@@ -18,6 +18,17 @@ from app.main import create_app
 SERVICE = Path(__file__).resolve().parents[1]
 DATASET_ID = "approved"
 TRAINER = {"X-Dev-User": "alice:admin:hr", "X-Act-Token": "forward-this"}
+APPROVED_EXAMPLES = [
+    {
+        "question": f"Question {index}?",
+        "reference_answer": f"Answer {index}.",
+        "source_document": "Handbook",
+        "source_version": "v1",
+        "category": "Policy",
+        "department": "HR",
+    }
+    for index in range(19)
+]
 
 
 class DatasetServer:
@@ -25,6 +36,9 @@ class DatasetServer:
         self.calls: list[httpx.Request] = []
         self.responses = {
             DATASET_ID: httpx.Response(200, json={"version": 7, "examples_approved": 19}),
+            f"{DATASET_ID}/examples": httpx.Response(
+                200, json={"items": [{**example, "status": "approved"} for example in APPROVED_EXAMPLES]}
+            ),
             "empty": httpx.Response(200, json={"version": 1, "examples_approved": 0}),
             "forbidden": httpx.Response(403),
         }

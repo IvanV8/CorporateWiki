@@ -24,7 +24,7 @@ class Job(Base):
         CheckConstraint("status IN ('queued', 'running', 'succeeded', 'failed', 'cancelled')", "job_status"),
         CheckConstraint("method IN ('sft', 'lora', 'qlora')", "job_method"),
         CheckConstraint("dataset_version >= 1", "job_dataset_version"),
-        CheckConstraint("examples_used > 0", "job_examples_used"),
+        CheckConstraint("examples_used >= 0", "job_examples_used"),
         Index("ix_jobs_owner_created", "created_by", "created_at", "id"),
         Index("ix_jobs_status_created", "status", "created_at", "id"),
     )
@@ -37,6 +37,9 @@ class Job(Base):
     hyperparams: Mapped[dict] = mapped_column(JSONB)
     note: Mapped[str | None] = mapped_column(Text)
     examples_used: Mapped[int] = mapped_column(BigInteger)
+    examples: Mapped[list[dict[str, str]]] = mapped_column(
+        JSONB, server_default=text("'[]'::jsonb"), deferred=True
+    )
     status: Mapped[str] = mapped_column(String)
     progress: Mapped[dict] = mapped_column(JSONB)
     log: Mapped[list[dict]] = mapped_column(JSONB, default=list)

@@ -199,8 +199,11 @@ async def test_create_idempotency_version_and_approved_count(api):
     assert job["progress"]["total_steps"] == 16
     assert job["hyperparams"]["max_seq_length"] == 512
     assert any(entry["level"] == "warn" and "4-bit" in entry["message"] for entry in job["log"])
-    assert datasets.calls
-    assert all(call.method == "GET" and call.url.path == "/v1/datasets/approved" for call in datasets.calls)
+    assert [(call.method, call.url.path) for call in datasets.calls] == [
+        ("GET", "/v1/datasets/approved"),
+        ("GET", "/v1/datasets/approved/examples"),
+    ]
+    assert dict(datasets.calls[-1].url.params) == {"status": "approved", "limit": "200"}
     assert all(call.headers["X-Act-Token"] == "forward-this" for call in datasets.calls)
 
     calls = len(datasets.calls)
