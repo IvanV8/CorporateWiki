@@ -47,7 +47,7 @@ class ModelsClient:
         self.http, self.url, self.model = http, settings.models_url.rstrip("/"), settings.model
 
     async def rewrite(self, question, history, headers, user):
-        response = await self.http.post(self.url + "/v1/chat/completions", headers=headers, timeout=5,
+        response = await self.http.post(self.url + "/v1/chat/completions", headers=headers, timeout=120,
             json={"model": self.model, "stream": False, "temperature": 0, "max_tokens": 120,
                   "user": user, "messages": [
                       {"role": "system", "content": "Rewrite the last question as a standalone search query. "
@@ -61,7 +61,7 @@ class ModelsClient:
 
     async def stream(self, messages, options, headers, user):
         async with self.http.stream("POST", self.url + "/v1/chat/completions", headers=headers,
-            timeout=httpx.Timeout(60, connect=5, read=20),
+            timeout=httpx.Timeout(120, connect=5, read=90),
             json={"model": self.model, "messages": messages, "stream": True, "user": user,
                   "temperature": options.temperature, "max_tokens": options.max_tokens}) as response:
             response.raise_for_status()

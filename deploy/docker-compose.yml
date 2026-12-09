@@ -150,7 +150,8 @@ services:
       ENV: dev
       AUTH_DEV_MODE: "true"
       REDIS_URL: redis://redis:6379/0
-      MODELS_CONFIG: '[{"id":"qwen2.5-14b-instruct","kind":"chat","runtime":"mock","url":"http://models-mock:8090","is_default":true},{"id":"bge-m3","kind":"embedding","runtime":"mock","url":"http://models-mock:8090","dimension":1024,"is_default":true},{"id":"bge-reranker-v2-m3","kind":"rerank","runtime":"mock","url":"http://models-mock:8090","is_default":true}]'
+      TTFT_SECONDS: "90"
+      MODELS_CONFIG: '[{"id":"qwen2.5-7b-instruct","kind":"chat","runtime":"vllm","url":"http://host.docker.internal:8093","is_default":true,"context_window":4096},{"id":"qwen2.5-14b-instruct","kind":"chat","runtime":"mock","url":"http://models-mock:8090","is_default":false},{"id":"bge-m3","kind":"embedding","runtime":"mock","url":"http://models-mock:8090","dimension":1024,"is_default":true},{"id":"bge-reranker-v2-m3","kind":"rerank","runtime":"mock","url":"http://models-mock:8090","is_default":true}]'
     ports:
       - "8086:8086"
     depends_on:
@@ -268,6 +269,7 @@ services:
       RETRIEVAL_URL: http://retrieval:8084
       MODELS_URL: http://models:8086
       DOCUMENTS_URL: http://documents:8082
+      MODEL: "qwen2.5-7b-instruct"
     ports:
       - "8083:8083"
     depends_on:
