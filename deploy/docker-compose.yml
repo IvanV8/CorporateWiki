@@ -397,8 +397,45 @@ services:
       postgres:
         condition: service_healthy
 
+  # --- Мониторинг (profile: monitoring) ----------------------------------
+  alerts-sink:
+    profiles: ["monitoring"]
+    build:
+      context: ../tools/alerts-sink
+    volumes:
+      - alertsdata:/data
+    ports:
+      - "8099:8099"
+
+  prometheus:
+    profiles: ["monitoring"]
+    image: prom/prometheus:v2.55.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - promdata:/prometheus
+    ports:
+      - "9090:9090"
+    depends_on:
+      - alerts-sink
+
+  alertmanager:
+    profiles: ["monitoring"]
+    image: prom/alertmanager:v0.27.0
+    volumes:
+      - ./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    ports:
+      - "9093:9093"
+    depends_on:
+      - alerts-sink
+
 volumes:
   s3data:
+  alertsdata:
+  promdata:
   pgdata:
   redisdata:
   natsdata:

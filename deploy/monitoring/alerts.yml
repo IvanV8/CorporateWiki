@@ -1,0 +1,87 @@
+groups:
+  - name: availability
+    rules:
+      - alert: ServiceDown
+        expr: up{job="services"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Сервис {{ $labels.instance }} недоступен"
+          description: "Prometheus не может собрать метрики {{ $labels.instance }} более минуты."
+
+  - name: errors
+    rules:
+      - alert: Http5xxRate
+        expr: |
+          sum by (instance) (rate({__name__=~"[a-z]+_http_requests_total", status=~"5.."}[5m]))
+            /
+          sum by (instance) (rate({__name__=~"[a-z]+_http_requests_total"}[5m]))
+            > 0.05
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Доля 5xx выше 5% на {{ $labels.instance }}"
+          description: "5xx растут: возможен сбой зависимости или перегрузка."
+
+      - alert: RateLimitSpike
+        expr: sum by (instance) (rate({__name__=~"[a-z]+_http_requests_total", status="429"}[5m])) > 5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Много 429 на {{ $labels.instance }}"
+          description: "Клиенты упираются в квоту: проверить RATE_LIMIT_RPS и балансировку."
+
+  - name: latency
+    rules:
+      - alert: GatewayLatencyHigh
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le) (rate(gateway_request_seconds_bucket{route!~"/healthz|/readyz|/metrics"}[5m]))
+          ) > 2.5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "p95 gateway выше 2.5 с"
+          description: "Проверить очередь реранкера и слоты llama-server."
+
+      - alert: ModelsLatencyHigh
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le, route) (rate(models_request_duration_seconds_bucket[5m]))
+          ) > 10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "p95 {{ $labels.route }} выше 10 с"
+          description: "Инференс не успевает: проверить GPU и размер промпта."
+
+  - name: rag-quality
+    rules:
+      - alert: RetrievalDegraded
+        expr: sum(rate(retrieval_degraded_mode_total[5m])) > 0.05
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Поиск деградирует ({{ $labels.stage }})"
+          description: "Реренкер или эмбеддинги недоступны; ответы идут без реранка."
+
+      - alert: ChatErrors
+        expr: |
+          sum(rate(chat_http_requests_total{status=~"5.."}[5m]))
+            /
+          sum(rate(chat_http_requests_total[5m]))
+            > 0.05
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Ошибки чата выше 5%"
+          description: "Проверить models/llama.cpp и таймауты retrieval."

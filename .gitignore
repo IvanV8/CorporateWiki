@@ -40,3 +40,4 @@ deploy/dev-keys.env
 .probe/
 .venv-rocm/
 .design-v2/
+backups/

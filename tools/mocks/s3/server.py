@@ -48,7 +48,7 @@ def meta_path(bucket: str, key: str) -> Path:
 
 
 def etag(data: bytes) -> str:
-    return '"' + hashlib.md5(data).hexdigest() + '"'  # noqa: S324 - ETag, не криптография
+    return '"' + hashlib.md5(data).hexdigest() + '"'
 
 
 def xml_error(code: str, message: str, status: int) -> bytes:
@@ -61,7 +61,7 @@ def xml_error(code: str, message: str, status: int) -> bytes:
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
-    def log_message(self, format: str, *args) -> None:  # noqa: A002
+    def log_message(self, format: str, *args) -> None:
         pass
 
     def _send(self, status: int, body: bytes = b"", headers: dict | None = None) -> None:
@@ -91,7 +91,7 @@ class Handler(BaseHTTPRequestHandler):
         meta_path(bucket, key).write_text(json.dumps(meta), encoding="utf-8")
 
     # ---- HEAD ----
-    def do_HEAD(self) -> None:  # noqa: N802
+    def do_HEAD(self) -> None:
         bucket, key = self._split()
         if not bucket:
             self._send(400, xml_error("InvalidRequest", "Bucket required", 400))
@@ -125,7 +125,7 @@ class Handler(BaseHTTPRequestHandler):
             return {}
 
     # ---- GET ----
-    def do_GET(self) -> None:  # noqa: N802
+    def do_GET(self) -> None:
         if self.path.split("?")[0] == "/health":
             self._send(200, b"ok")
             return
@@ -149,7 +149,7 @@ class Handler(BaseHTTPRequestHandler):
         )
 
     # ---- PUT ----
-    def do_PUT(self) -> None:  # noqa: N802
+    def do_PUT(self) -> None:
         bucket, key = self._split()
         if not bucket:
             self._send(400, xml_error("InvalidRequest", "Bucket required", 400))
@@ -201,7 +201,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, payload, {"Content-Type": "application/xml"})
 
     # ---- DELETE ----
-    def do_DELETE(self) -> None:  # noqa: N802
+    def do_DELETE(self) -> None:
         bucket, key = self._split()
         if not key:
             self._send(400, xml_error("InvalidRequest", "Key required", 400))
@@ -214,7 +214,7 @@ class Handler(BaseHTTPRequestHandler):
                 meta_file.unlink()
         self._send(204)
 
-    def do_POST(self) -> None:  # noqa: N802
+    def do_POST(self) -> None:
         # Presigned POST не используется; отвечаем явно, чтобы не висеть.
         self._send(405, xml_error("MethodNotAllowed", "POST is not supported", 405))
 
