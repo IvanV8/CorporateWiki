@@ -18,11 +18,17 @@ def make_context(hits, resolved):
     for index, hit in enumerate(hits, 1):
         ref = resolved.get(hit["document_id"], {})
         title = ref.get("title", "")
-        fragments.append(f'<doc id="{index}" title="{escape(title, quote=True)}" '
-                         f'path="{escape(hit.get("heading_path", ""), quote=True)}">'
-                         f'{escape(str(hit["text"])[:1200])}</doc>')
-        citation = {"index": index, "document_id": hit["document_id"], "title": title,
-                    "anchor": hit.get("anchor") or f'#chunk-{hit["chunk_id"]}'}
+        fragments.append(
+            f'<doc id="{index}" title="{escape(title, quote=True)}" '
+            f'path="{escape(hit.get("heading_path", ""), quote=True)}">'
+            f"{escape(str(hit['text'])[:1200])}</doc>"
+        )
+        citation = {
+            "index": index,
+            "document_id": hit["document_id"],
+            "title": title,
+            "anchor": hit.get("anchor") or f"#chunk-{hit['chunk_id']}",
+        }
         for key in ("version_id", "space_id", "heading_path", "page_from", "page_to", "score_rerank"):
             if hit.get(key) is not None:
                 citation[key] = hit[key]
@@ -45,7 +51,7 @@ class CitationFilter:
         if not final:
             match = re.search(r"\[\d*$", text)
             if match:
-                self.pending, text = text[match.start():], text[:match.start()]
+                self.pending, text = text[match.start() :], text[: match.start()]
 
         def replace(match):
             digits = match.group(1).lstrip("0") or "0"

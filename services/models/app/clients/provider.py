@@ -1,5 +1,6 @@
 import asyncio
 import json
+import math
 from collections.abc import AsyncIterator
 
 import anyio
@@ -122,6 +123,28 @@ class HTTPProvider:
             return result
         result = await self.post(model, "/v1/rerank", {**payload, "model": model.id})
         try:
-            return result["results"]
-        except (KeyError, TypeError):
+            rows = result["results"]
+            documents = payload.get("documents", [])
+            scored = []
+            for row in rows:
+                index = row.get("index")
+                score = row.get("relevance_score", row.get("score"))
+                if not isinstance(index, int) or not 0 <= index < len(documents):
+                    raise ValueError("Invalid rerank index")
+                if not isinstance(score, (int, float)):
+                    raise ValueError("Invalid rerank score")
+                # llama.cpp returns raw logits; contract requires 0..1.
+                value = float(score)
+                if not 0.0 <= value <= 1.0:
+                    value = 1.0 / (1.0 + math.exp(-value))
+                scored.append({"id": documents[index]["id"], "index": index, "score": value})
+            scored.sort(key=lambda row: -row["score"])
+            top_n = payload.get("top_n")
+            if isinstance(top_n, int) and top_n > 0:
+                scored = scored[:top_n]
+            return [
+                {**row, "rank": position}
+                for position, row in enumerate(scored, 1)
+            ]
+        except (KeyError, TypeError, ValueError):
             raise ProviderError(False, "Invalid rerank response") from None

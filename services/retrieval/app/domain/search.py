@@ -201,7 +201,8 @@ class SearchService:
                     )
                     if body.rerank.threshold is not None:
                         ranked = [h for h in ranked if h["score_rerank"] >= body.rerank.threshold]
-                except Exception:
+                except Exception as exc:
+                    log.warning("rerank_failed", error=f"{type(exc).__name__}: {exc}")
                     ranked = fused
                     timings["degraded"] = True
                     DEGRADED.labels("rerank").inc()

@@ -21,6 +21,9 @@ def content(chunk):
     return "".join(choice.get("delta", {}).get("content") or "" for choice in chunk.get("choices", []))
 
 
+log = structlog.get_logger()
+
+
 class Gateway:
     def __init__(self, settings, provider, registry, storage, usage, metrics):
         self.settings = settings
@@ -269,7 +272,8 @@ class Gateway:
         try:
             async with asyncio.timeout(self.settings.total_timeout_seconds):
                 rows = await self.provider.rerank(model, request.model_dump(exclude_none=True))
-        except (ProviderError, TimeoutError):
+        except (ProviderError, TimeoutError) as exc:
+            log.warning("rerank_provider_failed", error=f"{type(exc).__name__}: {exc}")
             raise unavailable() from None
         result = []
         seen = set()

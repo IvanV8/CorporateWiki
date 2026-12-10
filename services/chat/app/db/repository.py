@@ -32,19 +32,43 @@ async def get_session(db, user, session_id, lock=False):
 async def session_view(db, item, user):
     conditions = [Message.session_id == item.id, *session_scope(user), *message_scope(user)]
     count = await db.scalar(select(func.count()).select_from(Message).join(Session).where(*conditions))
-    return dict(id=item.id, user_id=item.user_id, title=item.title, space_ids=item.space_ids,
-                created_at=item.created_at.isoformat(), updated_at=item.updated_at.isoformat(),
-                message_count=count)
+    return dict(
+        id=item.id,
+        user_id=item.user_id,
+        title=item.title,
+        space_ids=item.space_ids,
+        created_at=item.created_at.isoformat(),
+        updated_at=item.updated_at.isoformat(),
+        message_count=count,
+    )
 
 
 async def message_view(db, item, user):
-    citations = list(await db.scalars(select(Citation.payload).where(
-        Citation.message_id == item.id, Citation.space_id.in_(user.spaces), Citation.deleted.is_(False)
-    ).order_by(Citation.idx)))
-    result = dict(id=item.id, session_id=item.session_id, role=item.role, content=item.content,
-                  created_at=item.created_at.isoformat(), citations=citations, degraded=item.degraded,
-                  usage=dict(prompt_tokens=item.prompt_tokens, completion_tokens=item.completion_tokens,
-                             latency_ms=item.latency_ms))
+    citations = list(
+        await db.scalars(
+            select(Citation.payload)
+            .where(
+                Citation.message_id == item.id,
+                Citation.space_id.in_(user.spaces),
+                Citation.deleted.is_(False),
+            )
+            .order_by(Citation.idx)
+        )
+    )
+    result = dict(
+        id=item.id,
+        session_id=item.session_id,
+        role=item.role,
+        content=item.content,
+        created_at=item.created_at.isoformat(),
+        citations=citations,
+        degraded=item.degraded,
+        usage=dict(
+            prompt_tokens=item.prompt_tokens,
+            completion_tokens=item.completion_tokens,
+            latency_ms=item.latency_ms,
+        ),
+    )
     if item.finish_reason:
         result["finish_reason"] = item.finish_reason
     return result

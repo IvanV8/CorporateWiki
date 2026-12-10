@@ -27,9 +27,15 @@ REQUESTS = Counter("chat_http_requests_total", "HTTP requests", ["method", "rout
 def create_app(settings=None, sessions=None, retrieval=None, models=None, documents=None):
     settings = settings or get_settings()
     logging.basicConfig(level=settings.log_level)
-    structlog.configure(processors=[structlog.contextvars.merge_contextvars,
-        structlog.processors.TimeStamper(fmt="iso"), structlog.processors.add_log_level,
-        structlog.processors.format_exc_info, structlog.processors.JSONRenderer()])
+    structlog.configure(
+        processors=[
+            structlog.contextvars.merge_contextvars,
+            structlog.processors.TimeStamper(fmt="iso"),
+            structlog.processors.add_log_level,
+            structlog.processors.format_exc_info,
+            structlog.processors.JSONRenderer(),
+        ]
+    )
 
     @asynccontextmanager
     async def lifespan(app):
@@ -60,10 +66,18 @@ def create_app(settings=None, sessions=None, retrieval=None, models=None, docume
     app.include_router(router)
 
     def problem_response(request, status, code, detail=""):
-        return JSONResponse(status_code=status, media_type="application/problem+json", content={
-            "type": f"https://errors.internal/{code.lower()}", "title": code.replace("_", " ").title(),
-            "status": status, "code": code, "detail": detail,
-            "trace_id": getattr(request.state, "trace_id", "")})
+        return JSONResponse(
+            status_code=status,
+            media_type="application/problem+json",
+            content={
+                "type": f"https://errors.internal/{code.lower()}",
+                "title": code.replace("_", " ").title(),
+                "status": status,
+                "code": code,
+                "detail": detail,
+                "trace_id": getattr(request.state, "trace_id", ""),
+            },
+        )
 
     @app.middleware("http")
     async def observe(request: Request, call_next):
@@ -115,9 +129,12 @@ def create_app(settings=None, sessions=None, retrieval=None, models=None, docume
                     if not worker.nc.is_connected or any(task.done() for task in worker.tasks):
                         raise RuntimeError("Event worker unavailable")
                 if hasattr(app.state, "http"):
-                    responses = await asyncio.gather(*[
-                        app.state.http.get(url.rstrip("/") + "/readyz", timeout=2)
-                        for url in (settings.retrieval_url, settings.models_url)])
+                    responses = await asyncio.gather(
+                        *[
+                            app.state.http.get(url.rstrip("/") + "/readyz", timeout=2)
+                            for url in (settings.retrieval_url, settings.models_url)
+                        ]
+                    )
                     for response in responses:
                         response.raise_for_status()
             return Response(status_code=200)

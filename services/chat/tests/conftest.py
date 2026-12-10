@@ -18,9 +18,19 @@ from app.main import create_app
 class FakeRetrieval:
     def __init__(self):
         self.calls = []
-        self.results = [{"chunk_id": "chunk-1", "document_id": "doc-1", "version_id": "version-1",
-                         "space_id": "hr", "heading_path": "Leave", "anchor": "#chunk-chunk-1",
-                         "text": "Annual leave is 28 days.", "score_rerank": 0.9, "rank": 1}]
+        self.results = [
+            {
+                "chunk_id": "chunk-1",
+                "document_id": "doc-1",
+                "version_id": "version-1",
+                "space_id": "hr",
+                "heading_path": "Leave",
+                "anchor": "#chunk-chunk-1",
+                "text": "Annual leave is 28 days.",
+                "score_rerank": 0.9,
+                "rank": 1,
+            }
+        ]
 
     async def search(self, body, headers):
         self.calls.append((body.copy(), headers.copy()))
@@ -45,16 +55,26 @@ class FakeModels:
         try:
             for content in ["28 days [", "1] and [9", "9]."]:
                 yield {"choices": [{"delta": {"content": content}, "finish_reason": None}]}
-            yield {"choices": [{"delta": {}, "finish_reason": "stop"}],
-                   "usage": {"prompt_tokens": 30, "completion_tokens": 10}}
+            yield {
+                "choices": [{"delta": {}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 30, "completion_tokens": 10},
+            }
         finally:
             self.closed = True
 
 
 class FakeDocuments:
     async def resolve(self, ids, headers):
-        return {item: {"document_id": item, "accessible": True, "title": "Leave", "slug": "leave",
-                       "space_id": "hr"} for item in ids}
+        return {
+            item: {
+                "document_id": item,
+                "accessible": True,
+                "title": "Leave",
+                "slug": "leave",
+                "space_id": "hr",
+            }
+            for item in ids
+        }
 
 
 @pytest_asyncio.fixture
@@ -89,8 +109,16 @@ async def sessions():
 
 @pytest_asyncio.fixture
 async def api(sessions):
-    app = create_app(Settings(auth_dev_mode=True, events_enabled=False), sessions=sessions,
-                     retrieval=FakeRetrieval(), models=FakeModels(), documents=FakeDocuments())
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test",
-                                headers={"X-Dev-User": "alice:user:hr", "X-Act-Token": "forward-this"}) as client:
+    app = create_app(
+        Settings(auth_dev_mode=True, events_enabled=False),
+        sessions=sessions,
+        retrieval=FakeRetrieval(),
+        models=FakeModels(),
+        documents=FakeDocuments(),
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://test",
+        headers={"X-Dev-User": "alice:user:hr", "X-Act-Token": "forward-this"},
+    ) as client:
         yield client, app
