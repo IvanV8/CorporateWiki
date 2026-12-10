@@ -144,7 +144,7 @@ async def answer(state, user, session, body, message_id, history, headers, trace
                 "space_ids": spaces,
                 "include_text": True,
                 "filters": {"document_ids": document_ids} if document_ids is not None else {},
-                "rerank": {"enabled": body.options.rerank, "threshold": 0.05},
+                "rerank": {"enabled": body.options.rerank, "threshold": 0.05, "top_n": 4},
             }
             if body.options.language:
                 search_body["filters"]["language"] = body.options.language

@@ -54,6 +54,8 @@ services:
   s3:
     build:
       context: ../tools/mocks/s3
+    volumes:
+      - s3data:/data
     ports:
       - "9000:9000"
     healthcheck:
@@ -152,6 +154,7 @@ services:
       REDIS_URL: redis://redis:6379/0
       TTFT_SECONDS: "90"
       NATS_URL: nats://nats:4222
+      RATE_LIMIT_RPS: "100"
       MODELS_CONFIG: '[{"id":"qwen2.5-7b-instruct","kind":"chat","runtime":"vllm","url":"http://host.docker.internal:8093","is_default":true,"context_window":4096},{"id":"qwen2.5-14b-instruct","kind":"chat","runtime":"mock","url":"http://models-mock:8090","is_default":false},{"id":"bge-m3","kind":"embedding","runtime":"vllm","url":"http://host.docker.internal:8094","dimension":1024,"is_default":true},{"id":"bge-reranker-v2-m3","kind":"rerank","runtime":"vllm","url":"http://host.docker.internal:8095","is_default":true}]'
     ports:
       - "8086:8086"
@@ -395,6 +398,7 @@ services:
         condition: service_healthy
 
 volumes:
+  s3data:
   pgdata:
   redisdata:
   natsdata:

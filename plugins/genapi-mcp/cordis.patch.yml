@@ -1,6 +1,7 @@
 - insert:
     - id: genapi-mcp
       name: '@deepseek-ai/dsh-mcp-client'
+      inject: ['credentials']
       config:
         serverName: genapi
         transport: streamable-http

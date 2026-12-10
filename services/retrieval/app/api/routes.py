@@ -59,7 +59,7 @@ async def run_search(request, body, user, timeout_ms, playground=False):
 @router.post("/v1/search", operation_id="retrieval.search")
 async def search(
     body: SearchRequest, request: Request, user: User,
-    timeout_ms: Annotated[int, Header(alias="X-Timeout-Ms", ge=1, le=15000)] = 3000,
+    timeout_ms: Annotated[int, Header(alias="X-Timeout-Ms", ge=1, le=15000)] = 5000,
 ):
     return await run_search(request, body, user, timeout_ms)
 
@@ -67,7 +67,7 @@ async def search(
 @router.post("/v1/playground", operation_id="retrieval.playground")
 async def playground(
     body: PlaygroundRequest, request: Request, user: User,
-    timeout_ms: Annotated[int, Header(alias="X-Timeout-Ms", ge=1, le=15000)] = 3000,
+    timeout_ms: Annotated[int, Header(alias="X-Timeout-Ms", ge=1, le=15000)] = 5000,
 ):
     require_admin(user)
     return await run_search(request, body, user, timeout_ms, True)
