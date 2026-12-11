@@ -14,19 +14,27 @@ web → gateway → chat → models → llama-server (хост, Vulkan, порт
 
 - `llama-server` запускается **на хосте**: контейнер GPU не видит.
 - `models` проксирует `/v1/chat/completions` в llama.cpp через `host.docker.internal:8093`.
-- `start_inference.ps1` читает активную версию из реестра и добавляет `--lora`, если
-  активен адаптер (и рядом с артефактом есть `adapter.gguf`).
-- Эмбеддинги и rerank остаются mock (`models-mock`); retrieval-качество не менялось.
+- Супервизор `inference-supervisor.ps1` держит три сервера (chat 8093, embeddings 8094,
+  rerank 8095), сам поднимает упавшие и добавляет `--lora`, если в реестре активен адаптер.
+  Автозапуск при входе: `install-autostart.ps1` (см. `docs/INFERENCE-AUTOSTART.md`).
+- Эмбеддинги и rerank — реальные (bge-m3, bge-reranker), см. `docs/REAL-EMBEDDINGS.md`.
 
 ## Запуск
 
 ```powershell
-# модели и чат уже смотрят на хост-сервер (compose)
-# запуск/перезапуск инференса по активной версии реестра:
-.\tools\inference\start_inference.ps1
+# автозапуск при входе (один раз, без прав администратора)
+powershell -File .\tools\inference\install-autostart.ps1
+
+# гарантировать запуск и проверить здоровье
+.\tools\inference\start_rag_servers.ps1
+
+# разовый запуск без цикла / остановка управляемых процессов
+powershell -File .\tools\inference\inference-supervisor.ps1 -Once
+powershell -File .\tools\inference\inference-supervisor.ps1 -Stop
 ```
 
-Скрипт сам останавливает предыдущий `llama-server`, поднимает новый с активной версией.
+`start_inference.ps1` остаётся для ручных экспериментов: он блокируется на своём
+`llama-server` и не предназначен для постоянной работы.
 
 ## Замеры
 
