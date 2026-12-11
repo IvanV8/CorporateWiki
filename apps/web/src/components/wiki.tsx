@@ -3,7 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { Icon, type IconName } from "./icon";
 import { useCatalog } from "./shell";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, post, query, wikiLink } from "@/lib/api";
 import { contentSchema, documentSchema, page, refSchema, sessionSchema, spaceSchema, TocNode, Document, versionSchema } from "@/lib/schemas";
 import { date, Empty, ErrorState, More, Skeleton, Status, useResource } from "./ui";
@@ -162,18 +162,20 @@ function Toc({ nodes }: { nodes: TocNode[] }) {
 }
 export function WikiDocument({ space, slug }: { space: string; slug: string }) {
   const [version, setVersion] = useState(""); const [versionCursor, setVersionCursor] = useState(""); const [actionError, setActionError] = useState<unknown>(); const [busy, setBusy] = useState(false);
+  // Router params may arrive percent-encoded for Cyrillic slugs; compare against the stored slug.
+  const slugCandidates = useMemo(() => { try { const decoded = decodeURIComponent(slug); return decoded === slug ? [slug] : [slug, decoded]; } catch { return [slug]; } }, [slug]);
   const doc = useResource(useCallback(async signal => {
     let cursor: string | null | undefined; const seen = new Set<string>();
     do {
       const result = await api(`/v1/documents${query({ space_id: space, cursor: cursor || undefined, limit: "100" })}`, page(documentSchema), { signal });
-      const found = result.items.find(item => item.slug === slug);
+      const found = result.items.find(item => slugCandidates.includes(item.slug));
       if (found) return found;
       cursor = result.next_cursor;
       if (cursor && seen.has(cursor)) throw new Error("Сервер повторил курсор каталога.");
       if (cursor) seen.add(cursor);
     } while (cursor);
     throw new Error("Документ не найден или недоступен.");
-  }, [space, slug]));
+  }, [space, slugCandidates]));
   const { setDocuments, spaces } = useCatalog();
   useEffect(() => { if (doc.data) { const item = doc.data; setDocuments(previous => [...previous.filter(doc => doc.id !== item.id), item]); try { const saved: unknown = JSON.parse(localStorage.getItem("wiki-visits") || "{}"); const visits: Record<string, unknown> = saved && typeof saved === "object" && !Array.isArray(saved) ? saved as Record<string, unknown> : {}; const count = visits[doc.data.id]; visits[doc.data.id] = (typeof count === "number" && Number.isFinite(count) ? count : 0) + 1; localStorage.setItem("wiki-visits", JSON.stringify(visits)); } catch { /* Storage is optional. */ } } }, [doc.data, setDocuments]);
   const id = doc.data?.id;
