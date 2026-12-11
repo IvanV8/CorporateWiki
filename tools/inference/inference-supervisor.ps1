@@ -80,8 +80,8 @@ $specs = @(
     },
     @{
         Name = "embed"; Port = 8094; Model = "bge-m3-q8_0.gguf"
-        Arguments = @("--device", "Vulkan0", "-ngl", "99", "-c", "8192", "--embeddings",
-            "--pooling", "cls", "--embd-normalize", "2")
+        Arguments = @("--device", "Vulkan0", "-ngl", "99", "-c", "8192", "-b", "2048", "-ub", "2048",
+            "--embeddings", "--pooling", "cls", "--embd-normalize", "2")
         Lora = $false
     },
     @{
