@@ -9,7 +9,7 @@ SERVICE ?= _template
 BASE_URL ?= http://localhost:8081
 export PYTHONIOENCODING := utf-8
 
-.PHONY: help up down logs ps validate lint test mock install clean preflight acceptance surface venv
+.PHONY: help up down logs ps validate lint test mock install clean preflight acceptance surface surface-all acceptance-c venv
 
 help:
 	@echo "venv        создать .venv и поставить зависимости (tools/requirements-dev.txt)"
@@ -37,6 +37,12 @@ acceptance:
 
 surface:
 	$(PY) scripts/check_contract_surface.py "$(SERVICE)" --base-url "$(BASE_URL)"
+
+surface-all:
+	$(PY) scripts/check_contract_surface.py --all
+
+acceptance-c:
+	$(PY) scripts/acceptance_c.py
 
 up:
 	$(COMPOSE) up -d --build

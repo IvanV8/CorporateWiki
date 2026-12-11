@@ -30,6 +30,10 @@ CONTRACTS = {
     "chat": "contracts/openapi/chat-service.yaml",
     "models": "contracts/openapi/models-service.yaml",
     "audit": "contracts/openapi/audit-service.yaml",
+    "dataset": "contracts/openapi/dataset-service.yaml",
+    "training": "contracts/openapi/training-service.yaml",
+    "evaluation": "contracts/openapi/evaluation-service.yaml",
+    "registry": "contracts/openapi/registry-service.yaml",
     "gateway": "contracts/openapi/gateway-public.yaml",
 }
 
@@ -42,10 +46,16 @@ DEFAULT_URLS = {
     "ingest": "http://localhost:8085",
     "models": "http://localhost:8086",
     "audit": "http://localhost:8087",
+    "dataset": "http://localhost:8088",
+    "training": "http://localhost:8089",
+    "evaluation": "http://localhost:8091",
+    "registry": "http://localhost:8092",
     "gateway": "http://localhost:8080",
 }
 
 METHODS = {"get", "post", "put", "patch", "delete", "head", "options", "trace"}
+# pilot не входит в текущий compose-стенд: проверяется только явным указанием.
+OPTIONAL = {"pilot"}
 
 
 def load_contract(service: str) -> dict:
@@ -111,7 +121,9 @@ def main() -> int:
 
     targets: list[str]
     if args.all:
-        targets = list(CONTRACTS)
+        targets = [service for service in CONTRACTS if service not in OPTIONAL]
+        if OPTIONAL:
+            print(f"SKIP {', '.join(sorted(OPTIONAL))}: not part of the current stack")
     elif args.service:
         targets = [args.service]
     else:

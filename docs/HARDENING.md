@@ -100,3 +100,24 @@ python scripts/acceptance_c.py
 
 Тест нашёл реальный дефект сценария: апрув примеров требует двух шагов (`pending` →
 `approved`), одним PATCH вернуть 409 `INVALID_TRANSITION`.
+
+## 4. Контрактная поверхность
+
+```powershell
+python scripts/check_contract_surface.py --all
+# или: make surface-all
+```
+
+`--all` сверяет `/openapi.json` каждого запущенного сервиса с закоммиченным контрактом:
+пути, методы и `operationId`. Сервисы фазы C добавлены в проверку:
+
+| Сервис | Операций | Результат |
+|---|---:|---|
+| dataset | 14 | OK |
+| training | 11 | OK |
+| evaluation | 9 | OK |
+| registry | 11 | OK |
+
+Итого по стенду — **11 сервисов, 0 расхождений** (кроме допустимых `/metrics`).
+`pilot` исключён из `--all`: он не входит в текущий compose-стенд и проверяется только
+явным указанием (`--base-url`).
