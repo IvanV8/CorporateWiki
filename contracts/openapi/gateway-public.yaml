@@ -195,6 +195,13 @@ x-routes:
     upstream: access
     auth: user
     timeout_ms: 300
+  - prefix: /v1/documents:batchResolve
+    upstream: documents
+    auth: user
+    methods: [POST]
+    timeout_ms: 3000
+    roles: { write: [viewer, editor, admin], read: [viewer, editor, admin] }
+    rate_limit: { rps: 50, burst: 100, per: user }
   - prefix: /v1/documents
     upstream: documents
     auth: user

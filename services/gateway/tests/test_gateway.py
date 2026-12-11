@@ -268,3 +268,22 @@ async def test_upstream_problem_is_preserved():
         assert response.status_code == 404
         assert response.body == body
         assert response.headers['retry-after'] == '9'
+
+
+def test_batch_resolve_action_path_has_its_own_route():
+    from app.main import route_for
+
+    route = route_for('/v1/documents:batchResolve')
+    assert route['prefix'] == '/v1/documents:batchResolve'
+    assert route['upstream'] == 'documents'
+    assert 'POST' in route['methods']
+    # batchResolve is a read: viewers must be allowed despite POST.
+    assert 'viewer' in route['roles']['read']
+    assert 'viewer' in route['roles']['write']
+
+
+def test_batch_resolve_route_does_not_shadow_documents():
+    from app.main import route_for
+
+    assert route_for('/v1/documents')['prefix'] == '/v1/documents'
+    assert route_for('/v1/documents/abc')['prefix'] == '/v1/documents'
