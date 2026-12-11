@@ -46,6 +46,15 @@ def test_context_escapes_document_instructions_and_attributes():
     assert citations[0]["anchor"] == "#chunk-c"
 
 
+def test_context_keeps_answer_deep_inside_long_chunk():
+    # Regression: chunks are up to ~3600 chars; the answer may sit past offset 1200.
+    padding = "вводная часть без ответа. " * 70  # ~1750 chars
+    text = padding + "Заявку подают за 10 рабочих дней."
+    hit = dict(document_id="d", chunk_id="c", text=text, heading_path="Отпуск")
+    context, _ = make_context([hit], {"d": {"title": "Положение"}})
+    assert "10 рабочих дней" in context
+
+
 def test_threshold_and_context_cap():
     assert relevant({"results": [{"text": "x", "score_rerank": 0.049}]}) == []
     assert len(relevant({"results": [{"text": "x", "score_rerank": 0.05}] * 20})) == 6

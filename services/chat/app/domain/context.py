@@ -13,6 +13,11 @@ SYSTEM_PROMPT = (
 )
 
 
+# Chunks are capped near 3600 chars; truncating them shorter silently hides answers
+# that sit deep inside a long section (e.g. "10 рабочих дней" at offset 1818).
+MAX_FRAGMENT_CHARS = 3600
+
+
 def make_context(hits, resolved):
     citations, fragments = [], []
     for index, hit in enumerate(hits, 1):
@@ -21,7 +26,7 @@ def make_context(hits, resolved):
         fragments.append(
             f'<doc id="{index}" title="{escape(title, quote=True)}" '
             f'path="{escape(hit.get("heading_path", ""), quote=True)}">'
-            f"{escape(str(hit['text'])[:1200])}</doc>"
+            f"{escape(str(hit['text'])[:MAX_FRAGMENT_CHARS])}</doc>"
         )
         citation = {
             "index": index,
